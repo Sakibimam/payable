@@ -1,5 +1,5 @@
 import type { Address, Hex } from 'viem'
-import { mainnet, robinhood, sepolia } from 'viem/chains'
+import { mainnet, robinhood, robinhoodTestnet, sepolia } from 'viem/chains'
 
 // Shared, browser-safe constants. Every address below was read from chain on 2026-12-05
 // (cast code / cast call against https://rpc.mainnet.chain.robinhood.com, block ~130.47M).
@@ -19,6 +19,14 @@ export const ROBINHOOD = {
     USDG: { address: '0x5fc5360D0400a0Fd4f2af552ADD042D716F1d168' as Address, decimals: 6, symbol: 'USDG' },
     NVDA: { address: '0xd0601CE157Db5bdC3162BbaC2a2C8aF5320D9EEC' as Address, decimals: 18, symbol: 'NVDA' },
   },
+} as const
+
+// Bloxchain official network (robinhood-testnet, createx-v1.1.0). Used for live governance
+// rehearsal; Uniswap v4 presence on 46630 is not established, swaps are proven on 4663.
+export const ROBINHOOD_TESTNET = {
+  chain: robinhoodTestnet,
+  rpcUrl: 'https://rpc.testnet.chain.robinhood.com/rpc',
+  explorer: 'https://explorer.testnet.chain.robinhood.com',
 } as const
 
 // Standard v4 fee tiers with their tick spacing. Pools are discovered live by quoting each
@@ -62,7 +70,7 @@ export const FORK_PORTS = {
 export type TxRef = { hash: Hex; block: number }
 
 export type RobinhoodDeployment = {
-  chainId: 4663
+  chainId: 4663 | 46630
   account: Address // Bloxchain BasicAccount clone
   payRouter: Address
   owner: Address
