@@ -9,12 +9,17 @@
     "noEmit": true,
     "types": [
       "node"
+    ],
+    "lib": [
+      "ES2022",
+      "DOM"
     ]
   },
   "include": [
     "lib",
     "mcp",
     "scripts",
-    "test"
+    "test",
+    "api"
   ]
 }

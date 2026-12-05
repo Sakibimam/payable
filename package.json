@@ -5,19 +5,43 @@
   "version": "0.1.0",
   "scripts": {
     "test": "vitest run",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "contracts:build": "forge build --root contracts",
+    "contracts:test": "forge test --root contracts -vv",
+    "blox:setup": "tsx scripts/blox/setup-account.ts",
+    "blox:held": "tsx scripts/blox/held.ts",
+    "blox:reject": "tsx scripts/blox/reject-direct-transfer.ts",
+    "ens:register": "tsx scripts/ens/register.ts",
+    "ens:publish": "tsx scripts/ens/publish-preference.ts",
+    "ens:delegate": "tsx scripts/ens/delegate.ts",
+    "ens:agent": "tsx scripts/ens/agent-records.ts",
+    "pay": "tsx scripts/agent/pay.ts",
+    "mcp": "tsx mcp/stdio.ts",
+    "audit": "tsx scripts/ledger/audit.ts",
+    "web:dev": "vite --config web/vite.config.ts",
+    "web:build": "vite build --config web/vite.config.ts",
+    "docs:check": "tsx scripts/docs/check.ts"
   },
   "dependencies": {
     "@bloxchain/contracts": "^2.0.0",
     "@bloxchain/sdk": "^2.0.2",
+    "@ensdomains/ensjs": "5.4.0",
     "@modelcontextprotocol/sdk": "^1.32.2",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
     "viem": "^2.58.10",
     "zod": "^4.6.7"
   },
   "devDependencies": {
     "@types/node": "^26.6.11",
+    "@types/react": "^19.3.3",
+    "@types/react-dom": "^19.3.0",
+    "@uniswap/v4-core": "1.0.2",
+    "@vitejs/plugin-react": "^6.3.1",
+    "forge-std": "github:foundry-rs/forge-std#v1.9.7",
     "tsx": "^4.23.15",
     "typescript": "^7.0.2",
+    "vite": "^8.4.1",
     "vitest": "^5.1.2"
   }
 }
