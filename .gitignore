@@ -1,0 +1,8 @@
+.env
+node_modules
+.progress/
+out/
+cache/
+broadcast/
+.next/
+
