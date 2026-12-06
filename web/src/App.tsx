@@ -14,7 +14,7 @@ const STAGES = [
   { name: 'Read the record', clause: 'First, read the record.', why: 'The payee publishes the tokens it prefers as an ENSIP-31 record on its own name. One malformed entry and clients ignore the whole record.' },
   { name: 'Quote the route', clause: 'Then quote the route.', why: 'The amount is fixed in the sent asset, USDC. The agent asks Uniswap v4 and the Trading API for the same pair and sets a floor one percent under the live quote.' },
   { name: 'Check the limits', clause: 'Then check the limits.', why: `PayRouter pays up to ${caps.cap} USDC at once, ${caps.daily} a day. Bloxchain holds anything up to ${caps.max} for its owner.` },
-  { name: 'Settle or hold', clause: 'Last, settle or hold.', why: 'A settled payment lands with its transaction hash. A held one waits in the time lock. Each ledger entry commits to the one before it.' },
+  { name: 'Settle or hold', clause: 'Last, settle or hold.', why: 'A settled payment lands with its transaction hash. A held one waits for the owner's signature. Each ledger entry commits to the one before it.' },
 ]
 
 /** Adds .in once a block scrolls into view; a block already in view on load enters at once. */
@@ -91,7 +91,7 @@ function Proof({ c }: { c: Console }) {
   const tiles: { name: string; fact: string; addr?: string; href: string }[] = [
     { name: 'ENS', fact: `Resolver serving ${c.rec?.name ?? ens.payeeName}`, addr: c.rec?.resolver ?? ens.payeeResolver, href: addrUrl(c.rec?.resolver ?? ens.payeeResolver) },
     { name: 'Uniswap v4', fact: 'PoolManager', addr: SEPOLIA.poolManager, href: addrUrl(SEPOLIA.poolManager) },
-    { name: 'Bloxchain', fact: `Account with a ${payer.timeLockPeriodSec / 3600} hour time lock`, addr: payer.account, href: addrUrl(payer.account) },
+    { name: 'Bloxchain', fact: 'Governed account, owner-gated hold', addr: payer.account, href: addrUrl(payer.account) },
     { name: 'PayRouter', fact: `${caps.cap} per payment, ${caps.daily} a day`, addr: payer.payRouter, href: addrUrl(payer.payRouter) },
     { name: 'Agent', fact: `${ens.agentName} publishes ENSIP-26 records`, addr: payer.agent, href: addrUrl(payer.agent) },
     { name: 'Ledger', fact: chainCheck.ok ? `${ledger.length} entries verify in this browser, through block ${ledgerBlock}` : `Chain breaks at entry ${chainCheck.seq}`, href: '#ledger' },
@@ -128,7 +128,7 @@ function Held({ c }: { c: Console }) {
     <section className="held" id="held" aria-labelledby="held-h">
       <Rise className="held-copy">
         <h2 id="held-h">Above {caps.cap} USDC, the owner decides.</h2>
-        <p>A payment over the cap waits in the Bloxchain time lock. The owner approves or cancels it with an EIP-712 signature, and the relay submits it. A plain transfer from the account <a href={txUrl(payer.txs.rejectDirect.hash)} target="_blank" rel="noreferrer">reverts on-chain</a>.</p>
+        <p>A payment over the cap is an owner-gated hold. The owner approves or cancels it with an EIP-712 signature, and the relay submits it. A plain transfer from the account <a href={txUrl(payer.txs.rejectDirect.hash)} target="_blank" rel="noreferrer">reverts on-chain</a>.</p>
       </Rise>
       <Rise className="held-frag" delay={120}><Queue onDone={c.refreshBal} /></Rise>
     </section>

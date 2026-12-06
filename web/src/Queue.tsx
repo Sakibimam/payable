@@ -5,7 +5,7 @@ import { toJson } from '../../lib/agent/index'
 import { listHeld, buildOwnerDecision, type HeldPayment } from '../../lib/blox/read'
 import { client, payer, amt, addrUrl, short, tokenOf, lc, when, USDC } from './data'
 
-/** The Bloxchain time lock queue. Pending rows carry approve and cancel; the owner wallet signs EIP-712 and the relay submits it. */
+/** The owner-gated hold queue. Pending rows carry approve and cancel; the owner wallet signs EIP-712 and the relay submits it. */
 export function Queue({ onDone }: { onDone: () => void }) {
   const [rows, setRows] = useState<HeldPayment[] | null>(null)
   const [err, setErr] = useState('')
@@ -36,7 +36,7 @@ export function Queue({ onDone }: { onDone: () => void }) {
       {!rows ? <p className="frag-note">Reading the account history from Sepolia</p>
         : rows.length === 0 ? <p className="frag-note">No payment has been held yet.</p> : (
         <div className="table-wrap"><table>
-          <thead><tr><th className="c-tx">Tx</th><th>Amount</th><th>State</th><th><span className="sr">Owner actions</span></th><th className="c-to">To</th><th className="c-out">Pays out</th><th className="c-rel">Releases</th></tr></thead>
+          <thead><tr><th className="c-tx">Tx</th><th>Amount</th><th>State</th><th><span className="sr">Owner actions</span></th><th className="c-to">To</th><th className="c-out">Pays out</th><th className="c-rel">Time lock ends</th></tr></thead>
           <tbody>{rows.map(h => (
             <tr key={String(h.bloxTxId)} className={h.status === 'pending' ? 'pend' : ''}>
               <td className="c-tx">{String(h.bloxTxId)}</td>
@@ -53,7 +53,7 @@ export function Queue({ onDone }: { onDone: () => void }) {
           ))}</tbody>
         </table></div>
       )}
-      {rows && rows.some(h => h.status === 'pending') && <p className="frag-note">{rows.filter(h => h.status === 'pending').map(h => `#${h.bloxTxId} releases ${when(h.releaseTime)}`).join(', ')}. Held payments wait {payer.timeLockPeriodSec / 3600} hours before they can execute; approved rows have settled.</p>}
+      {rows && rows.some(h => h.status === 'pending') && <p className="frag-note">{rows.filter(h => h.status === 'pending').map(h => `#${h.bloxTxId} time lock ends ${when(h.releaseTime)}`).join(', ')}. The owner's signature releases a hold at once through the meta-transaction path, which skips the time lock end; approved rows have settled.</p>}
     </div>
   )
 }

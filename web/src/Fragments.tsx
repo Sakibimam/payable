@@ -5,7 +5,7 @@ import { amt, addrUrl, txUrl, fields, short, caps, payer, ens, ledger, USDC, tok
 
 const ZONE_TEXT: Record<Zone, string> = {
   instant: 'Goes out now from the governed account.',
-  held: 'Waits in the Bloxchain time lock until the owner releases it.',
+  held: 'An owner-gated hold: it executes when the owner signs.',
   refused: `Above ${caps.max} USDC. The router refuses it and nothing moves.`,
 }
 const ZONE_WORD: Record<Zone, string> = { instant: 'Instant', held: 'Held', refused: 'Refused' }
@@ -32,7 +32,7 @@ export function Slip({ c }: { c: Console }) {
   const ready = !!plan && !busy
   const mode: Zone | null = ready ? plan!.mode : zone
   const sentence = !mode ? '' : mode === 'refused' && Number(amount) <= caps.max && plan?.reason ? `${plan.reason.charAt(0).toUpperCase()}${plan.reason.slice(1)}. Nothing moves.`
-    : mode === 'held' && Number(amount) <= caps.cap ? `Over today's ${caps.daily} USDC instant budget. Waits in the time lock for the owner.` : ZONE_TEXT[mode]
+    : mode === 'held' && Number(amount) <= caps.cap ? `Over today's ${caps.daily} USDC instant budget. An owner-gated hold: the owner signs to release it.` : ZONE_TEXT[mode]
   const arrives = plan && plan.mode !== 'refused' ? amt(plan.quoteOut, plan.tokenOut) : null
   const swap = plan && plan.tokenOut.toLowerCase() !== plan.tokenIn.toLowerCase()
   return (
@@ -118,6 +118,40 @@ export function RecordFrag({ c }: { c: Console }) {
   )
 }
 
+/** Two live quotes for the same swap: the on-chain V4Quoter the router floors against, and the Uniswap Trading API. */
+function QuotePair({ plan, api }: { plan: Plan; api: Console['api'] }) {
+  const ok = api && 'routing' in api ? api : null
+  const gap = ok ? Number(((BigInt(ok.amountOut) - plan.quoteOut) * 100_000n) / plan.quoteOut) / 1000 : null
+  return (
+    <div className="pair" role="group" aria-label="Two quotes for the same swap">
+      <div className="side">
+        <h4>V4Quoter</h4>
+        <b className="out">{amt(plan.quoteOut, plan.tokenOut)}</b>
+        <dl>
+          <div><dt>Route</dt><dd>pool fee {plan.pool.fee / 10_000}%</dd></div>
+          <div><dt>Read</dt><dd>Sepolia block {plan.block}</dd></div>
+          <div><dt>Floor</dt><dd>{amt(plan.minAmountOut, plan.tokenOut)}</dd></div>
+        </dl>
+      </div>
+      <div className="side">
+        <h4>Trading API</h4>
+        {ok ? <>
+          <b className="out">{amt(BigInt(ok.amountOut), plan.tokenOut)}</b>
+          <dl>
+            <div><dt>Routing</dt><dd>{ok.routing}</dd></div>
+            <div><dt>Hops</dt><dd>{ok.hops.join(', ')}</dd></div>
+            <div><dt>Request</dt><dd><code>{ok.requestId}</code></dd></div>
+            <div><dt>Quoted</dt><dd>{ok.quotedAt.slice(11, 19)} UTC, {ok.latencyMs} ms</dd></div>
+            <div><dt>Origin</dt><dd>{ok.origin}</dd></div>
+          </dl>
+        </> : api ? <p className="frag-note bad">{'error' in api ? api.error.slice(0, 120) : ''}</p>
+          : <p className="frag-note">Asking the Trading API</p>}
+      </div>
+      {gap !== null && <p className="gap">Trading API output is {gap >= 0 ? '+' : ''}{gap.toFixed(2)}% against the V4Quoter.</p>}
+    </div>
+  )
+}
+
 /** Stage 2: the route the agent would take. */
 export function RouteFrag({ c }: { c: Console }) {
   const { plan, api, busy, err } = c
@@ -129,11 +163,9 @@ export function RouteFrag({ c }: { c: Console }) {
       <ol className="route">
         <li><b>{amt(plan.amountIn, plan.tokenIn)}</b><span>from governed account {short(payer.account)}</span></li>
         <li>{swap ? <><b>Uniswap v4 pool, fee {plan.pool.fee / 10_000}%</b><span>live quote {amt(plan.quoteOut, plan.tokenOut)}, floor {amt(plan.minAmountOut, plan.tokenOut)}</span></> : <><b>No swap</b><span>the record asks for the asset sent</span></>}</li>
-        {swap && api && ('routing' in api
-          ? <li><b>Trading API: {api.routing}</b><span>{amt(BigInt(api.amountOut), plan.tokenOut)} via {api.hops.join(', ')}, request {api.requestId.slice(0, 8)}</span></li>
-          : <li><b>Trading API</b><span>{api.error.slice(0, 90)}</span></li>)}
         <li><b>{plan.mode === 'refused' ? 'Nothing' : amt(plan.quoteOut, plan.tokenOut)}</b><span>to {plan.name} at {short(plan.recipient)}</span></li>
       </ol>
+      {swap && <QuotePair plan={plan} api={api} />}
       <p className="frag-note">Read at Sepolia block {plan.block}. Quote only, nothing is sent from this page.</p>
     </div>
   )
@@ -146,7 +178,7 @@ export function LimitsFrag({ c }: { c: Console }) {
     <div className="frag" data-ui>
       <div className="lanes">
         <div className="lane l-instant"><b>Up to {caps.cap} USDC</b><span>PayRouter pays at once, {caps.daily} USDC a day</span></div>
-        <div className="lane l-held"><b>Up to {caps.max} USDC</b><span>held in a {payer.timeLockPeriodSec / 3600} hour time lock for the owner</span></div>
+        <div className="lane l-held"><b>Up to {caps.max} USDC</b><span>owner-gated hold: executes when the owner signs</span></div>
         <div className="lane l-refused"><b>Above {caps.max} USDC</b><span>refused by the router</span></div>
       </div>
       <div className="kv"><span>budget left today</span><span>{left === null ? '...' : `${amt(left, USDC.address)} of ${caps.daily}`}</span></div>

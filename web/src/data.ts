@@ -54,7 +54,7 @@ export function fields(raw: Hex) {
   ]
 }
 
-export type ApiQuote = { routing: string; amountOut: string; requestId: string; hops: string[] } | { error: string }
+export type ApiQuote = { routing: string; amountOut: string; requestId: string; hops: string[]; origin: string; quotedAt: string; latencyMs: number } | { error: string }
 export type Zone = 'instant' | 'held' | 'refused'
 
 const validAmount = (s: string) => /^\d+(\.\d{1,6})?$/.test(s) && Number(s) > 0
@@ -101,7 +101,7 @@ export function useConsole() {
         if (!live) return
         setPlan(p)
         if (p.mode !== 'refused' && lc(p.tokenOut) !== lc(p.tokenIn)) {
-          fetch(`/api/quote?tokenOut=${p.tokenOut}&amount=${p.amountIn}`).then(r => r.json()).then(j => live && setApi(j), e => live && setApi({ error: String(e) }))
+          fetch(`/api/quote?tokenOut=${p.tokenOut}&amount=${p.amountIn}&origin=${p.mode === 'held' ? 'human_mediated' : 'autonomous'}`).then(r => r.json()).then(j => live && setApi(j), e => live && setApi({ error: String(e) }))
         }
       } catch (x: any) { if (live) { setPlan(null); setErr(x.shortMessage ?? x.message ?? String(x)) } }
       finally { if (live) setBusy(false) }
