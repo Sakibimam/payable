@@ -43,7 +43,7 @@ export const V4_FEE_TIERS = [
 // The payer account spends USDC (6 decimals). cap: largest payment the agent may make alone.
 // dailyCap: most the agent may move alone per UTC day across all instant payments (PayRouter enforces it).
 // heldMax: largest payment that may be requested at all; above cap and up to heldMax it waits
-// in the Bloxchain time lock until the owner approves or cancels.
+// in an owner-gated hold until the owner approves or cancels.
 export const LIMITS = {
   cap: 5_000_000n,
   dailyCap: 10_000_000n,

@@ -40,7 +40,7 @@ export function registerTools(server: McpServer, client: PublicClient, opts: { p
   }, a => run(() => planPayment({ name: a.name, amount: a.amount, token: 'USDC' }, client)))
 
   if (opts.pay) server.registerTool('pay', {
-    description: "Pay an ENS name from the Bloxchain governed account. USDC is swapped on Uniswap v4 into the asset the payee's ENSIP-31 record asks for. Payments above the instant cap are held in the time lock until the human owner approves. Returns the ledger entry and an Etherscan link.",
+    description: "Pay an ENS name from the Bloxchain governed account. USDC is swapped on Uniswap v4 into the asset the payee's ENSIP-31 record asks for. Payments above the instant cap are held (owner-gated hold) until the human owner approves. Returns the ledger entry and an Etherscan link.",
     inputSchema: payArgs,
   }, a => run(async () => {
     const plan = await planPayment({ name: a.name, amount: a.amount, token: 'USDC' }, client)
@@ -50,7 +50,7 @@ export function registerTools(server: McpServer, client: PublicClient, opts: { p
   }))
 
   server.registerTool('list_held_payments', {
-    description: 'List payments waiting in the Bloxchain time lock (and their approved or cancelled state).',
+    description: 'List payments in the owner-gated hold (and their approved or cancelled state).',
     inputSchema: {},
   }, () => run(async () => (await listHeld(client)).map(h => ({ ...h, recipient: h.params.recipient, tokenOut: h.params.tokenOut }))))
 }

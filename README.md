@@ -11,11 +11,15 @@ Everything runs on Ethereum Sepolia: ENSv2 resolvers, the Uniswap v4 PoolManager
 ## What it does
 
 1. **The payee speaks once.** The payee publishes an ordered list of ERC-7930 assets (WETH on Sepolia, then USDC on Sepolia) as the ENSIP-24 data record `payment-preference`, and can delegate that single record to their own agent with ENSv2 Enhanced Access Control.
-2. **The payer agent obeys it.** Claude calls the Payable MCP tool. The planner resolves the record spec-exactly, quotes Uniswap v4 live, and pays through PayRouter, which swaps USDC into the asset the payee chose and `take`s it straight to the payee in one transaction.
-3. **The account governs the agent.** The agent holds a Bloxchain role, not a wallet. Up to 5 USDC a payment and 10 USDC a day it pays at once, both enforced by PayRouter on-chain. Above that, up to 50 USDC the payment waits in the Bloxchain time lock until the owner approves or cancels, either from the CLI or from the web queue: the owner signs EIP-712 typed data in their wallet and [server/relay.ts](server/relay.ts) checks the signer against the account before the broadcaster submits it. Anything else, including a direct token transfer, reverts on-chain.
+2. **The payer agent obeys it.** Claude calls the Payable MCP tool. The planner parses the record spec-exactly (one malformed entry rejects the whole record), quotes Uniswap v4 live next to the Uniswap Trading API, and pays through PayRouter, which swaps USDC into the asset the payee chose and `take`s it straight to the payee in one transaction.
+3. **The account governs the agent.** The agent holds a Bloxchain role, not a wallet. Up to 5 USDC a payment and 10 USDC a day it pays at once, both enforced by PayRouter on-chain. Above that, up to 50 USDC the payment is an owner-gated hold: the agent can only request it, and it executes when the owner signs, either from the CLI or from the web queue. The owner approval is the Bloxchain meta-transaction fast path, which skips `releaseTime` by design; the 24 hour `releaseTime` applies to non-meta-transaction execution, not to this path. The owner signs EIP-712 typed data in their wallet and [server/relay.ts](server/relay.ts) checks the signer against the account before the broadcaster submits it. Anything else, including a direct token transfer, reverts on-chain.
 4. **The name proves the agent behind it.** Before it pays, the planner verifies the payee name against the ERC-8004 Identity Registry in both directions (ENSIP-25): the registry entry claims the name and the name attests the entry. A name that fails either direction is refused and the refusal is ledgered.
 5. **The payee agent keeps the record current.** It holds an Enhanced Access Control grant on `payment-preference` alone, reads the payee's live WETH balance against the goal published on the name, and rewrites the ENSIP-31 record; the next payment follows it.
 6. **Agents are a subtree.** `payable-agents.eth` owns a registry of subnames, one per payee agent, each with its account, preference, ENSIP-26 records pointing at the MCP endpoint, ENSIP-25 link and ENSIP-28 owned account with signed consent. The manager spawns and prunes them.
+
+## What is new
+
+ENS payment records exist already: bb84.eth publishes an ENSIP-31 record and proposes payments for a person to confirm, and zerohuman.eth takes payment at an ENS name with an ENSIP-25 agent registration. PAYABLE adds the two things a record alone does not do. **Conversion**: the payer converts into the asset the payee published, on Uniswap v4, inside the payment transaction. **Governance**: the payer is a Bloxchain account whose only target is PayRouter, which binds the ENS-resolved recipient, the per-payment cap, the daily budget and the held maximum on-chain, so the agent never holds a wallet.
 
 ## Architecture
 
@@ -32,7 +36,7 @@ Everything runs on Ethereum Sepolia: ENSv2 resolvers, the Uniswap v4 PoolManager
                                      ┌────────────▼─────────────┐
                                      │ Bloxchain BasicAccount   │  holds USDC; only target:
                                      │ RBAC + GuardController   │  PayRouter.pay / payHeld
-                                     │ time lock                │  anything else: TargetNotWhitelisted
+                                     │ owner-gated hold         │  anything else: TargetNotWhitelisted
                                      └────────────┬─────────────┘
                                      ┌────────────▼─────────────┐
                                      │ PayRouter                │  cap, dailyCap, heldMax, minAmountOut
@@ -48,10 +52,10 @@ Every payment request ends in exactly one outcome, decided from on-chain reads p
 
 | Condition | Outcome |
 |---|---|
-| Record valid | Entries are tried **in the order the payee published**; the first entry on Sepolia with a live Uniswap v4 route is paid ([lib/agent/index.ts#L65](https://github.com/Sakibimam/payable/blob/main/lib/agent/index.ts#L65)) |
+| Record valid | The record parses spec-exactly (ENSIP-31 is Draft), then PAYABLE applies its asset-order extension: entries are tried in the order the payee published (WETH first, USDC fallback) and the first entry on Sepolia with a live Uniswap v4 route is paid ([lib/agent/index.ts#L65](https://github.com/Sakibimam/payable/blob/main/lib/agent/index.ts#L65)) |
 | Record malformed or empty | ENSIP-31 ignores the whole record: the payer pays the sent asset (USDC) to the addr record, never a guessed chain ([lib/agent/index.ts#L74](https://github.com/Sakibimam/payable/blob/main/lib/agent/index.ts#L74), parser [lib/ensip31.ts#L70](https://github.com/Sakibimam/payable/blob/main/lib/ensip31.ts#L70)) |
 | Amount up to 5 USDC (cap) and within what is left of the 10 USDC day (dailyCap) | **Pay** at once through `PayRouter.pay`, both checked on-chain ([contracts/src/PayRouter.sol#L79](https://github.com/Sakibimam/payable/blob/main/contracts/src/PayRouter.sol#L79), [contracts/src/PayRouter.sol#L82](https://github.com/Sakibimam/payable/blob/main/contracts/src/PayRouter.sol#L82)) |
-| Above the cap or the day's remaining budget, up to 50 USDC (heldMax) | **Hold**: the agent can only request `payHeld` through the Bloxchain time lock; the owner approves or cancels ([contracts/src/PayRouter.sol#L95](https://github.com/Sakibimam/payable/blob/main/contracts/src/PayRouter.sol#L95)) |
+| Above the cap or the day's remaining budget, up to 50 USDC (heldMax) | **Hold** (owner-gated): the agent can only request `payHeld` through Bloxchain; it executes when the owner signs the meta-transaction approval, or is cancelled ([contracts/src/PayRouter.sol#L95](https://github.com/Sakibimam/payable/blob/main/contracts/src/PayRouter.sol#L95)) |
 | Above 50 USDC | **Refuse** before any transaction, recorded in the ledger ([lib/agent/index.ts#L37](https://github.com/Sakibimam/payable/blob/main/lib/agent/index.ts#L37)) |
 | Any call other than PayRouter | **Revert** on-chain: the account whitelists only `pay` and `payHeld` on PayRouter |
 
@@ -59,15 +63,16 @@ Price protection: `minAmountOut` is the live V4Quoter quote minus 1%, enforced i
 
 ## Where each sponsor is load-bearing
 
-**Uniswap v4** (the conversion is the payment):
+**Uniswap v4 and the Uniswap Trading API** (the conversion is the payment). Developer feedback from this build: [FEEDBACK.md](FEEDBACK.md).
+
 - PayRouter enters the PoolManager with `unlock` [contracts/src/PayRouter.sol#L107](https://github.com/Sakibimam/payable/blob/main/contracts/src/PayRouter.sol#L107), swaps in the callback [contracts/src/PayRouter.sol#L127](https://github.com/Sakibimam/payable/blob/main/contracts/src/PayRouter.sol#L127), settles the USDC [contracts/src/PayRouter.sol#L143](https://github.com/Sakibimam/payable/blob/main/contracts/src/PayRouter.sol#L143) and `take`s the output straight to the payee [contracts/src/PayRouter.sol#L144](https://github.com/Sakibimam/payable/blob/main/contracts/src/PayRouter.sol#L144).
 - USDC the swap does not consume at the price limit goes back to the account [contracts/src/PayRouter.sol#L109](https://github.com/Sakibimam/payable/blob/main/contracts/src/PayRouter.sol#L109); the `Paid` event is the receipt [contracts/src/PayRouter.sol#L112](https://github.com/Sakibimam/payable/blob/main/contracts/src/PayRouter.sol#L112).
 - Live quotes from the V4Quoter [lib/agent/route.ts#L7](https://github.com/Sakibimam/payable/blob/main/lib/agent/route.ts#L7) across fee tiers [lib/agent/route.ts#L32](https://github.com/Sakibimam/payable/blob/main/lib/agent/route.ts#L32).
-- The Uniswap Trading API quotes the payee's swap server-side ([lib/uniswap/api.ts](lib/uniswap/api.ts)): `check_approval` then `quote` (same swap, same payee asset), returning the routing type, route hops and request id next to the on-chain V4Quoter figure (`pnpm uniswap:quote`); the key stays in the server environment.
+- The Uniswap Trading API quotes the same swap for the same payee asset ([lib/uniswap/api.ts](lib/uniswap/api.ts)): `check_approval` then `quote`, returning request id, routing type, route hops, output and quote time. The live site shows that quote beside the on-chain V4Quoter quote and the gap between the two outputs ([server/quote.ts](server/quote.ts), `GET /api/quote`, `pnpm uniswap:quote`). Every Trading API call carries the `x-agent-info` header: `decision_origin` is `autonomous` for an agent-initiated payment and `human_mediated` for an owner-gated hold. The key stays in the server environment.
 
 **Bloxchain** (the agent is governed, not trusted):
 - PayRouter only answers the governed account [contracts/src/PayRouter.sol#L74](https://github.com/Sakibimam/payable/blob/main/contracts/src/PayRouter.sol#L74); `pay` [contracts/src/PayRouter.sol#L78](https://github.com/Sakibimam/payable/blob/main/contracts/src/PayRouter.sol#L78) and `payHeld` [contracts/src/PayRouter.sol#L94](https://github.com/Sakibimam/payable/blob/main/contracts/src/PayRouter.sol#L94).
-- Agent payments go through Bloxchain meta-transactions under the agent role [lib/blox/ops.ts#L137](https://github.com/Sakibimam/payable/blob/main/lib/blox/ops.ts#L137); held payments enter the time lock with `executeWithTimeLock` [lib/blox/ops.ts#L193](https://github.com/Sakibimam/payable/blob/main/lib/blox/ops.ts#L193) and the owner decides with [lib/blox/governance.ts#L26](https://github.com/Sakibimam/payable/blob/main/lib/blox/governance.ts#L26).
+- Agent payments go through Bloxchain meta-transactions under the agent role [lib/blox/ops.ts#L137](https://github.com/Sakibimam/payable/blob/main/lib/blox/ops.ts#L137); held payments are requested with `executeWithTimeLock` [lib/blox/ops.ts#L193](https://github.com/Sakibimam/payable/blob/main/lib/blox/ops.ts#L193) and the owner decides with the meta-transaction approval [lib/blox/governance.ts#L26](https://github.com/Sakibimam/payable/blob/main/lib/blox/governance.ts#L26).
 - The target whitelist of the account is set in one guard-config batch [lib/blox/governance.ts#L144](https://github.com/Sakibimam/payable/blob/main/lib/blox/governance.ts#L144).
 
 **ENS** (the payee decides, the name is the source of truth):

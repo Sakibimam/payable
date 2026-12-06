@@ -36,8 +36,8 @@ const unlinked = (name: string): AgentLink => ({ name, verified: false, agentId:
 /** remainingToday: what PayRouter.pay may still move today (on-chain daily cap); omit to judge by the per-payment cap alone. */
 export function modeFor(amountIn: bigint, remainingToday?: bigint): { mode: Plan['mode']; reason?: string } {
   if (amountIn <= LIMITS.cap && (remainingToday === undefined || amountIn <= remainingToday)) return { mode: 'instant' }
-  if (amountIn <= LIMITS.cap) return { mode: 'held', reason: `above the ${remainingToday} left of today's ${LIMITS.dailyCap} instant budget: held in the Bloxchain time lock for owner approval` }
-  if (amountIn <= LIMITS.heldMax) return { mode: 'held', reason: `above the ${LIMITS.cap} instant cap: held in the Bloxchain time lock for owner approval` }
+  if (amountIn <= LIMITS.cap) return { mode: 'held', reason: `above the ${remainingToday} left of today's ${LIMITS.dailyCap} instant budget: held for owner approval (owner-gated hold)` }
+  if (amountIn <= LIMITS.heldMax) return { mode: 'held', reason: `above the ${LIMITS.cap} instant cap: held for owner approval (owner-gated hold)` }
   return { mode: 'refused', reason: `above the ${LIMITS.heldMax} held maximum` }
 }
 
