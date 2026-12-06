@@ -13,6 +13,9 @@ Everything runs on Ethereum Sepolia: ENSv2 resolvers, the Uniswap v4 PoolManager
 1. **The payee speaks once.** The payee publishes an ordered list of ERC-7930 assets (WETH on Sepolia, then USDC on Sepolia) as the ENSIP-24 data record `payment-preference`, and can delegate that single record to their own agent with ENSv2 Enhanced Access Control.
 2. **The payer agent obeys it.** Claude calls the Payable MCP tool. The planner resolves the record spec-exactly, quotes Uniswap v4 live, and pays through PayRouter, which swaps USDC into the asset the payee chose and `take`s it straight to the payee in one transaction.
 3. **The account governs the agent.** The agent holds a Bloxchain role, not a wallet. Up to 5 USDC a payment and 10 USDC a day it pays at once, both enforced by PayRouter on-chain. Above that, up to 50 USDC the payment waits in the Bloxchain time lock until the owner approves or cancels, either from the CLI or from the web queue: the owner signs EIP-712 typed data in their wallet and [server/relay.ts](server/relay.ts) checks the signer against the account before the broadcaster submits it. Anything else, including a direct token transfer, reverts on-chain.
+4. **The name proves the agent behind it.** Before it pays, the planner verifies the payee name against the ERC-8004 Identity Registry in both directions (ENSIP-25): the registry entry claims the name and the name attests the entry. A name that fails either direction is refused and the refusal is ledgered.
+5. **The payee agent keeps the record current.** It holds an Enhanced Access Control grant on `payment-preference` alone, reads the payee's live WETH balance against the goal published on the name, and rewrites the ENSIP-31 record; the next payment follows it.
+6. **Agents are a subtree.** `payable-agents.eth` owns a registry of subnames, one per payee agent, each with its account, preference, ENSIP-26 records pointing at the MCP endpoint, ENSIP-25 link and ENSIP-28 owned account with signed consent. The manager spawns and prunes them.
 
 ## Architecture
 
@@ -45,11 +48,11 @@ Every payment request ends in exactly one outcome, decided from on-chain reads p
 
 | Condition | Outcome |
 |---|---|
-| Record valid | Entries are tried **in the order the payee published**; the first entry on Sepolia with a live Uniswap v4 route is paid ([lib/agent/index.ts#L57](https://github.com/Sakibimam/payable/blob/main/lib/agent/index.ts#L57)) |
-| Record malformed or empty | ENSIP-31 ignores the whole record: the payer pays the sent asset (USDC) to the addr record, never a guessed chain ([lib/agent/index.ts#L66](https://github.com/Sakibimam/payable/blob/main/lib/agent/index.ts#L66), parser [lib/ensip31.ts#L70](https://github.com/Sakibimam/payable/blob/main/lib/ensip31.ts#L70)) |
+| Record valid | Entries are tried **in the order the payee published**; the first entry on Sepolia with a live Uniswap v4 route is paid ([lib/agent/index.ts#L65](https://github.com/Sakibimam/payable/blob/main/lib/agent/index.ts#L65)) |
+| Record malformed or empty | ENSIP-31 ignores the whole record: the payer pays the sent asset (USDC) to the addr record, never a guessed chain ([lib/agent/index.ts#L74](https://github.com/Sakibimam/payable/blob/main/lib/agent/index.ts#L74), parser [lib/ensip31.ts#L70](https://github.com/Sakibimam/payable/blob/main/lib/ensip31.ts#L70)) |
 | Amount up to 5 USDC (cap) and within what is left of the 10 USDC day (dailyCap) | **Pay** at once through `PayRouter.pay`, both checked on-chain ([contracts/src/PayRouter.sol#L79](https://github.com/Sakibimam/payable/blob/main/contracts/src/PayRouter.sol#L79), [contracts/src/PayRouter.sol#L82](https://github.com/Sakibimam/payable/blob/main/contracts/src/PayRouter.sol#L82)) |
 | Above the cap or the day's remaining budget, up to 50 USDC (heldMax) | **Hold**: the agent can only request `payHeld` through the Bloxchain time lock; the owner approves or cancels ([contracts/src/PayRouter.sol#L95](https://github.com/Sakibimam/payable/blob/main/contracts/src/PayRouter.sol#L95)) |
-| Above 50 USDC | **Refuse** before any transaction, recorded in the ledger ([lib/agent/index.ts#L33](https://github.com/Sakibimam/payable/blob/main/lib/agent/index.ts#L33)) |
+| Above 50 USDC | **Refuse** before any transaction, recorded in the ledger ([lib/agent/index.ts#L37](https://github.com/Sakibimam/payable/blob/main/lib/agent/index.ts#L37)) |
 | Any call other than PayRouter | **Revert** on-chain: the account whitelists only `pay` and `payHeld` on PayRouter |
 
 Price protection: `minAmountOut` is the live V4Quoter quote minus 1%, enforced in PayRouter. Pools are discovered live by quoting every standard fee tier (100/1, 500/10, 3000/60, 10000/200, hookless). A payment counts as done only when the receipt succeeds, exactly one matching `Paid` event is emitted and the payee balance rose by at least `minAmountOut` ([lib/agent/execute.ts#L33](https://github.com/Sakibimam/payable/blob/main/lib/agent/execute.ts#L33)). Limits live in `lib/config.ts` and are immutable in the deployed PayRouter.
@@ -69,7 +72,10 @@ Price protection: `minAmountOut` is the live V4Quoter quote minus 1%, enforced i
 
 **ENS** (the payee decides, the name is the source of truth):
 - ENSIP-31 / ERC-7930 parser with whole-record rejection [lib/ensip31.ts#L70](https://github.com/Sakibimam/payable/blob/main/lib/ensip31.ts#L70); resolution through the ENSv2 UniversalResolver [lib/ens/index.ts#L47](https://github.com/Sakibimam/payable/blob/main/lib/ens/index.ts#L47), [lib/ens/index.ts#L72](https://github.com/Sakibimam/payable/blob/main/lib/ens/index.ts#L72).
-- Publishing the ENSIP-24 data record [lib/ens/write.ts#L45](https://github.com/Sakibimam/payable/blob/main/lib/ens/write.ts#L45), the Enhanced Access Control grant scoped to `payment-preference` [lib/ens/write.ts#L72](https://github.com/Sakibimam/payable/blob/main/lib/ens/write.ts#L72), ENSIP-26 agent records [lib/ens/write.ts#L103](https://github.com/Sakibimam/payable/blob/main/lib/ens/write.ts#L103).
+- Publishing the ENSIP-24 data record [lib/ens/write.ts#L45](https://github.com/Sakibimam/payable/blob/main/lib/ens/write.ts#L45), the Enhanced Access Control grant scoped to `payment-preference` [lib/ens/write.ts#L72](https://github.com/Sakibimam/payable/blob/main/lib/ens/write.ts#L72), ENSIP-26 agent records [lib/ens/write.ts#L105](https://github.com/Sakibimam/payable/blob/main/lib/ens/write.ts#L105).
+- ENSIP-25: the payer verifies a name against the ERC-8004 Identity Registry in both directions before it pays [lib/ens/ensip25.ts#L69](https://github.com/Sakibimam/payable/blob/main/lib/ens/ensip25.ts#L69); a name whose link does not verify is refused in the planner [lib/agent/index.ts#L58](https://github.com/Sakibimam/payable/blob/main/lib/agent/index.ts#L58). Agents register themselves [lib/ens/agents.ts#L14](https://github.com/Sakibimam/payable/blob/main/lib/ens/agents.ts#L14).
+- The payee's own agent rewrites the ENSIP-31 record from live state under its Enhanced Access Control grant [lib/ens/prefs-agent.ts#L30](https://github.com/Sakibimam/payable/blob/main/lib/ens/prefs-agent.ts#L30); the goal it follows is the `payment-target` text record on the payee name.
+- Agent fleet as an ENSv2 subtree: subnames spawned in the parent name's own UserRegistry [lib/ens/fleet.ts#L46](https://github.com/Sakibimam/payable/blob/main/lib/ens/fleet.ts#L46) and pruned by the manager [lib/ens/fleet.ts#L78](https://github.com/Sakibimam/payable/blob/main/lib/ens/fleet.ts#L78); ENSIP-28 owned accounts with signed consent are verified on every read [lib/ens/ensip28.ts#L55](https://github.com/Sakibimam/payable/blob/main/lib/ens/ensip28.ts#L55).
 
 ## On-chain evidence (Sepolia)
 
@@ -117,6 +123,35 @@ Payee **maya.eth** [0x1dE48031cB46A482850d6ECEa5C1997Bb4E0009C](https://sepolia.
 | ENSIP-26 agent records for the payer agent | [0x2d208654...](https://sepolia.etherscan.io/tx/0x2d2086542e1b9e1fa5c2c72fab3b8bb8711cf73527b126c0ee991c17082520a7) | 12280996 |
 | ownedAccounts | [0x74cd8a15...](https://sepolia.etherscan.io/tx/0x74cd8a154b0b7891da8f18d5436c327a99cbf146d1395eb0a1e8d1aacf465192) | 12280997 |
 
+### ENSIP-25: agents linked to the ERC-8004 Identity Registry
+
+Registry [0x8004A818BFB912233c491871b3d84c89A494BD9e](https://sepolia.etherscan.io/address/0x8004A818BFB912233c491871b3d84c89A494BD9e). Each agent registers itself, claiming its ENS name in the on-chain `ens` metadata; the name owner answers with `agent-registration[<ERC-7930 registry>][<agentId>]`. The payer pays a name only when both directions verify.
+
+| Name | ERC-8004 agent id | Registered | Registration file | Name attests entry |
+|---|---|---|---|---|
+| maya.eth | 12028 | [0x4236577c...](https://sepolia.etherscan.io/tx/0x4236577c4de1f560a0e1695700c95d1bc809058e02721a7ccc8728f79e7bd062) | [0x1fa7aa10...](https://sepolia.etherscan.io/tx/0x1fa7aa10a94a3d65c2f38b8b00a4722e838493ece3f61a2eec4764dc30a0d353) | [0x056bff0b...](https://sepolia.etherscan.io/tx/0x056bff0ba7949f0c32c948bb7f9f8ce859f6cb20ddd8dd08f7e44ede40432280) |
+| omar.eth | 12029 | [0x8b23c688...](https://sepolia.etherscan.io/tx/0x8b23c6883daab952f16ff470467106ca1dffecbe39c9000ed645d71812ea0f57) | [0x0d22bcb9...](https://sepolia.etherscan.io/tx/0x0d22bcb9c000bc368a76d89c199d63099c5d6843022579f99f44f6fad06905ce) | [0xde6510bb...](https://sepolia.etherscan.io/tx/0xde6510bb227178b624cc513ae71d65cd5af60ad440a7fdfc662ce88a8bfa6cbd) |
+
+### The payee agent rewrites its own preference
+
+maya.eth publishes a WETH goal in `payment-target`. The payee agent holds Enhanced Access Control on `payment-preference` only: when the live WETH balance meets the goal it writes USDC first, and the next payment follows; when the payee raises the goal it writes WETH first again.
+
+| Agent write | Transaction | Block |
+|---|---|---|
+| update-1 | [0x36d74278...](https://sepolia.etherscan.io/tx/0x36d7427803fda34d805ed538b3dbe8647af98116cd16898df77947d507eda98e) | 12282024 |
+| update-2 | [0x10e95bd4...](https://sepolia.etherscan.io/tx/0x10e95bd4f1b0586aefda382bdedf7e0162e98ace819c2b8285be72248fe74b01) | 12282029 |
+
+### Agent fleet under payable-agents.eth
+
+Parent registered on ENSv2 [0xdc5d8dc2...](https://sepolia.etherscan.io/tx/0xdc5d8dc2ff723de60c73a3a79fb510e6da7263a2bb67df33823c1820e24d31fc), its own UserRegistry [0xA294371FfCd347F85e9174B89b188d5eEEf0C914](https://sepolia.etherscan.io/address/0xA294371FfCd347F85e9174B89b188d5eEEf0C914) wired as subregistry [0x0c99bdfd...](https://sepolia.etherscan.io/tx/0x0c99bdfd1c13aa7c99172e9a4f54dbe8632f75029ab321c61504370826f44ca0). Each subname carries its agent account, ENSIP-31 preference, ENSIP-26 records pointing at the live MCP endpoint, the ENSIP-25 link and an ENSIP-28 owned account with the agent's signed consent. ghost publishes maya.eth's ENS-side attestation for entry 12028; the registry names maya.eth, so the payer refuses ghost and the refusal sits in the ledger. weak is spawned, then pruned: its label is available again and its records are empty.
+
+| Subname | Account | ERC-8004 id | Spawned | Records | Preference grant |
+|---|---|---|---|---|---|
+| iris.payable-agents.eth | [0xecA97cB667502eCBE4F84E54B3B4a56B39769A8E](https://sepolia.etherscan.io/address/0xecA97cB667502eCBE4F84E54B3B4a56B39769A8E) | 12040 | [0x570126bb...](https://sepolia.etherscan.io/tx/0x570126bb492a4f7c400e1441534279402421c908876d88144fd0deb914cc8c3c) | [0x1aac3a29...](https://sepolia.etherscan.io/tx/0x1aac3a295653043448abcc708dce2f852729fa0466351610ea67c0da021e8fa2) | [0x6570b166...](https://sepolia.etherscan.io/tx/0x6570b166cac243397e2f36462ca28aa6d1ea1f5525531e939791e53fd9da3108) |
+| theo.payable-agents.eth | [0x358729433A09E4e839ea108da7b549a468eE9fB8](https://sepolia.etherscan.io/address/0x358729433A09E4e839ea108da7b549a468eE9fB8) | 12041 | [0xb3b98966...](https://sepolia.etherscan.io/tx/0xb3b989660eec430dc1f40b3abd034f00755a9a5879c69b4aeef1d7d6904e541a) | [0xa5ca6d05...](https://sepolia.etherscan.io/tx/0xa5ca6d052eb444a4b072ebd8137f6cb5cdf2a7fbf9a57fcfb45f5155ac9f5e29) | [0x9d9df235...](https://sepolia.etherscan.io/tx/0x9d9df235201eb7a02818180cbede0b433663efe0dc7d4b600527477a295b9a32) |
+| ghost.payable-agents.eth | [0x912507599c8e000fd73938a48CbF64FA8e790808](https://sepolia.etherscan.io/address/0x912507599c8e000fd73938a48CbF64FA8e790808) |  | [0x6f6f5a83...](https://sepolia.etherscan.io/tx/0x6f6f5a8355d998f9024431f0a7147034d4caf98f23a041e466e2265a33de5a51) | [0xa3f47139...](https://sepolia.etherscan.io/tx/0xa3f4713960d5f3b710476c7a44f9b5dd81d9b2a0b503285746d0ca26f06cb7c5) |  |
+| weak.payable-agents.eth (pruned [0xa3e25c02...](https://sepolia.etherscan.io/tx/0xa3e25c023a265c80e67401c8549743e915471231abf2532944504ca97a4554c9)) | [0x6647b806E3b4921f19Aec6d8Ea7df089d11d4b2f](https://sepolia.etherscan.io/address/0x6647b806E3b4921f19Aec6d8Ea7df089d11d4b2f) |  | [0x81e5152f...](https://sepolia.etherscan.io/tx/0x81e5152f200e4af2f0b6c65b3bdadfcc22f2b2b21c4535b290c7767ee1252d85) | [0xad4942ad...](https://sepolia.etherscan.io/tx/0xad4942ad7960672c748ea34cc40488ed252f5115069494d594768ac19b77e1e8) |  |
+
 ### Payments made by the agent (ledger/payments.jsonl, hash-chained)
 
 Every entry is hash-linked to the one before it. `pnpm ledger:audit` ([lib/ledger/audit.ts](lib/ledger/audit.ts)) checks each entry against its receipt and, the other way round, every `Paid` event and held request the account ever produced against the ledger: an edited, dropped or unrecorded payment fails it. Owner decisions taken in the web queue are recorded by `pnpm ledger:sync` from the account's own events.
@@ -136,6 +171,12 @@ Every entry is hash-linked to the one before it. `pnpm ledger:audit` ([lib/ledge
 | held-request | maya.eth | 6 USDC | held | [0x929582d2...](https://sepolia.etherscan.io/tx/0x929582d28476e822b930b7594a095a475501a097d71541fad91f4de76d0e66ed) |
 | held-request | maya.eth | 7 USDC | held | [0x5cd0cad0...](https://sepolia.etherscan.io/tx/0x5cd0cad031248b579849120884aec41ab9408bbd5bf0d8c35b58db5933b65dc8) |
 | held-approve | maya.eth | 6 USDC | approved | [0x38ea3190...](https://sepolia.etherscan.io/tx/0x38ea31905d4f5fdae4ffe5cab9789cafd1f081b6936d698e536bec8a987ee31b) |
+| pay | maya.eth | 0.5 USDC | settled | [0xdb7c86ff...](https://sepolia.etherscan.io/tx/0xdb7c86ffad9fd6476f97242b960d68694293130c9c7d3c0750417b40043007a0) |
+| pay | maya.eth | 0.5 USDC | settled | [0x8cff895e...](https://sepolia.etherscan.io/tx/0x8cff895e0edd97f5aff680b29b0b6cf6a76b17bf468bcaa3f12870abac8c5a61) |
+| pay | maya.eth | 0.5 USDC | settled | [0x8a6eefb6...](https://sepolia.etherscan.io/tx/0x8a6eefb671e551241b7494a8182bb293a82b42edeacb9136fc9795f1f1893dd6) |
+| pay | iris.payable-agents.eth | 0.5 USDC | settled | [0x064e2a66...](https://sepolia.etherscan.io/tx/0x064e2a66b5e7a71f2adf1fa9bbd5ca8256866a9f6b050394784a9a56bc33ea2a) |
+| pay | theo.payable-agents.eth | 0.5 USDC | settled | [0x80032d32...](https://sepolia.etherscan.io/tx/0x80032d32d506c304f36d5a65f320270fe8c3577d846eb80a1609861ab5658a9f) |
+| rejected | ghost.payable-agents.eth | 0.5 USDC | refused before any transaction | none sent |
 
 ## Setup
 
@@ -150,6 +191,9 @@ pnpm ens:publish              # publish the payee ENSIP-31 record
 pnpm ens:publish --malformed  # publish a truncated record on the second name
 pnpm ens:delegate             # Enhanced Access Control: payee agent may set payment-preference only
 pnpm ens:agent                # ENSIP-26 agent records for the payer agent
+pnpm ens:registry             # ENSIP-25: register payee agents in ERC-8004 and link their names both ways
+pnpm ens:fleet                # spawn the payable-agents.eth subtree (ENSIP-26, ENSIP-25, ENSIP-28 per subname)
+pnpm ens:prefs [--target N]   # the payee agent reconciles payment-preference with the live WETH balance
 pnpm pay maya.eth 5          # pay from the command line
 pnpm uniswap:quote maya.eth 5  # Uniswap Trading API quote for the same swap, next to the on-chain v4 quote
 pnpm web:dev                  # payee page, record inspector, approvals
@@ -163,7 +207,7 @@ Add to `~/Library/Application Support/Claude/claude_desktop_config.json`, then a
 { "mcpServers": { "payable": { "command": "npx", "args": ["tsx", "/absolute/path/to/payable/mcp/stdio.ts"] } } }
 ```
 
-Tools: `resolve_payment_preference`, `quote_payment`, `pay`, `list_held_payments` ([mcp/tools.ts#L31](https://github.com/Sakibimam/payable/blob/main/mcp/tools.ts#L31)). Details in [mcp/README.md](mcp/README.md).
+Tools: `resolve_payment_preference`, `quote_payment`, `pay`, `list_held_payments` ([mcp/tools.ts#L42](https://github.com/Sakibimam/payable/blob/main/mcp/tools.ts#L42)). Details in [mcp/README.md](mcp/README.md).
 
 ## More
 

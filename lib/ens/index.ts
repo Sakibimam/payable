@@ -83,6 +83,13 @@ export async function resolvePreference(name: string, client: PublicClient = sep
   return { name: norm, node, resolver: data?.resolver ?? addr?.resolver ?? null, address, raw, preference: parsePaymentPreference(raw) }
 }
 
+/** One ENS text record through the Universal Resolver; '' when the name, resolver or record is absent. */
+export async function resolveText(name: string, key: string, client: PublicClient = sepoliaClient()): Promise<string> {
+  const norm = normalize(name)
+  const r = await urCall(client, norm, 'text', [namehash(norm), key])
+  return (r?.value as string | undefined) ?? ''
+}
+
 export const AGENT_RECORD_KEYS = [AGENT_CONTEXT_KEY, agentEndpointKey('mcp'), agentEndpointKey('web')] as const
 
 /** ENSIP-26 agent records (agent-context, agent-endpoint[mcp], agent-endpoint[web]); keys without a value are omitted. */

@@ -2,7 +2,7 @@
 import { existsSync, readFileSync, writeFileSync, mkdirSync } from 'node:fs'
 import { dirname } from 'node:path'
 import { createPublicClient, createWalletClient, http, publicActions, type Address, type Hex } from 'viem'
-import { privateKeyToAccount } from 'viem/accounts'
+import { generatePrivateKey, privateKeyToAccount } from 'viem/accounts'
 import { DEPLOYMENT_FILES, SEPOLIA, type EnsDeployment, type TxRef } from '../../lib/config'
 import type { Wallet } from '../../lib/ens/write'
 
@@ -21,7 +21,13 @@ export const env = loadEnv()
 export const rpcUrl = process.env.SEPOLIA_RPC_URL || env.SEPOLIA_RPC_URL || SEPOLIA.rpcUrl
 export const client = createPublicClient({ chain: SEPOLIA.chain, transport: http(rpcUrl) })
 
-export function wallet(role: 'PAYEE' | 'AGENT' | 'PAYEE_AGENT'): Wallet {
+/** A wallet for a key in the gitignored .env; a fleet agent's key is created on first use (never printed). */
+export function wallet(role: string, create = false): Wallet {
+  if (create && !env[role + '_PRIVATE_KEY']) {
+    const k = generatePrivateKey()
+    writeFileSync('.env', readFileSync('.env', 'utf8').replace(/\n?$/, `\n${role}_PRIVATE_KEY=${k}\n`), { mode: 0o600 })
+    env[role + '_PRIVATE_KEY'] = k
+  }
   const key = env[role + '_PRIVATE_KEY'] as Hex
   if (!key) throw new Error(`missing ${role}_PRIVATE_KEY in .env`)
   return createWalletClient({ account: privateKeyToAccount(key), chain: SEPOLIA.chain, transport: http(rpcUrl) }).extend(publicActions) as unknown as Wallet
@@ -54,5 +60,5 @@ export function setEnv(key: string, value: string): void {
 
 export const tx = (t: { hash: Hex; block: number }): TxRef => ({ hash: t.hash, block: t.block })
 export const link = (h: Hex) => `${SEPOLIA.explorer}/tx/${h}`
-export const addressOf = (role: 'PAYEE' | 'AGENT' | 'PAYEE_AGENT'): Address => wallet(role).account.address
+export const addressOf = (role: string): Address => wallet(role).account.address
 export const arg = (flag: string): string | undefined => { const i = process.argv.indexOf(flag); return i > 0 ? process.argv[i + 1] : undefined }

@@ -68,5 +68,191 @@
   "payeeAgent": "0x10e69E8Bb9f14f5C1Dd05b0A66cDE9e1d63a8BF4",
   "malformedName": "omar.eth",
   "agentName": "payable-agent.eth",
-  "agentResolver": "0xEAD731Ca7C1842545907ccEB655EdBF05Fba34CC"
+  "agentResolver": "0xEAD731Ca7C1842545907ccEB655EdBF05Fba34CC",
+  "agents": {
+    "maya.eth": {
+      "agentId": "12028",
+      "agent": "0x10e69E8Bb9f14f5C1Dd05b0A66cDE9e1d63a8BF4",
+      "register": {
+        "hash": "0x4236577c4de1f560a0e1695700c95d1bc809058e02721a7ccc8728f79e7bd062",
+        "block": 12281951
+      },
+      "uri": {
+        "hash": "0x1fa7aa10a94a3d65c2f38b8b00a4722e838493ece3f61a2eec4764dc30a0d353",
+        "block": 12281952
+      },
+      "link": {
+        "hash": "0x056bff0ba7949f0c32c948bb7f9f8ce859f6cb20ddd8dd08f7e44ede40432280",
+        "block": 12281953
+      }
+    },
+    "omar.eth": {
+      "agentId": "12029",
+      "agent": "0x10e69E8Bb9f14f5C1Dd05b0A66cDE9e1d63a8BF4",
+      "register": {
+        "hash": "0x8b23c6883daab952f16ff470467106ca1dffecbe39c9000ed645d71812ea0f57",
+        "block": 12281954
+      },
+      "uri": {
+        "hash": "0x0d22bcb9c000bc368a76d89c199d63099c5d6843022579f99f44f6fad06905ce",
+        "block": 12281955
+      },
+      "link": {
+        "hash": "0xde6510bb227178b624cc513ae71d65cd5af60ad440a7fdfc662ce88a8bfa6cbd",
+        "block": 12281956
+      }
+    }
+  },
+  "fleet": {
+    "parent": "payable-agents.eth",
+    "resolver": "0xC285be8CCc19B9553DEC8453dB5663b00EC50f34",
+    "subregistry": "0xA294371FfCd347F85e9174B89b188d5eEEf0C914",
+    "manager": "0x1dE48031cB46A482850d6ECEa5C1997Bb4E0009C",
+    "agents": {
+      "iris": {
+        "name": "iris.payable-agents.eth",
+        "account": "0xecA97cB667502eCBE4F84E54B3B4a56B39769A8E",
+        "txs": {
+          "fund": {
+            "hash": "0x7c31a2bbf394e7a8d4f17bfbbb0b679ae79a7e1655f184ad1d51fa9ac46a86ad",
+            "block": 12281984
+          },
+          "deployResolver": {
+            "hash": "0x5f3626ad37c45d11447a2db30f5b45720657c466f53573284ed7ca3409d96153",
+            "block": 12281985
+          },
+          "spawn": {
+            "hash": "0x570126bb492a4f7c400e1441534279402421c908876d88144fd0deb914cc8c3c",
+            "block": 12281986
+          },
+          "erc8004Register": {
+            "hash": "0x2f4d215f86ab484cebbe394d0fb6984e48e7cf9d47cc70b575476c9cba127301",
+            "block": 12281987
+          },
+          "erc8004Uri": {
+            "hash": "0x64a3523c82747052e20f8c0e51fb6acd4dc0e34981b97438f0dc4c5446630b97",
+            "block": 12281988
+          },
+          "records": {
+            "hash": "0x1aac3a295653043448abcc708dce2f852729fa0466351610ea67c0da021e8fa2",
+            "block": 12281989
+          },
+          "grantPreference": {
+            "hash": "0x6570b166cac243397e2f36462ca28aa6d1ea1f5525531e939791e53fd9da3108",
+            "block": 12281990
+          }
+        },
+        "resolver": "0x5c545Cad80cBDe3d4EED9c0c05353740b35Ef57b",
+        "agentId": "12040"
+      },
+      "theo": {
+        "name": "theo.payable-agents.eth",
+        "account": "0x358729433A09E4e839ea108da7b549a468eE9fB8",
+        "txs": {
+          "fund": {
+            "hash": "0xbb9bff4bd6183f0395b395c41d367ed2aa740a6ec05bec2ea60938b35adb28df",
+            "block": 12281991
+          },
+          "deployResolver": {
+            "hash": "0x4babb209ad2d950e5e54fc96a86b185fa60941a45ae53615f58c9c0948957855",
+            "block": 12281992
+          },
+          "spawn": {
+            "hash": "0xb3b989660eec430dc1f40b3abd034f00755a9a5879c69b4aeef1d7d6904e541a",
+            "block": 12281993
+          },
+          "erc8004Register": {
+            "hash": "0x16fe84fd2c19e41ea2080a75a2c55f62d252b0a4cf5d5d5cb75e046fd7952e20",
+            "block": 12281994
+          },
+          "erc8004Uri": {
+            "hash": "0x5fd9fd7cf934f144b5a4134bbe672e93e5f6934b557e747f66f188ead861697f",
+            "block": 12281995
+          },
+          "records": {
+            "hash": "0xa5ca6d052eb444a4b072ebd8137f6cb5cdf2a7fbf9a57fcfb45f5155ac9f5e29",
+            "block": 12281996
+          },
+          "grantPreference": {
+            "hash": "0x9d9df235201eb7a02818180cbede0b433663efe0dc7d4b600527477a295b9a32",
+            "block": 12281997
+          }
+        },
+        "resolver": "0x6acB38d70DFdA7a4d76b04521A63d98c90995a93",
+        "agentId": "12041"
+      },
+      "ghost": {
+        "name": "ghost.payable-agents.eth",
+        "account": "0x912507599c8e000fd73938a48CbF64FA8e790808",
+        "txs": {
+          "spawn": {
+            "hash": "0x6f6f5a8355d998f9024431f0a7147034d4caf98f23a041e466e2265a33de5a51",
+            "block": 12281998
+          },
+          "records": {
+            "hash": "0xa3f4713960d5f3b710476c7a44f9b5dd81d9b2a0b503285746d0ca26f06cb7c5",
+            "block": 12281999
+          },
+          "impersonate": {
+            "hash": "0x195101df10d8462784002211df915c78b70996faa84af716366f4a47ba313e1d",
+            "block": 12282002
+          }
+        }
+      },
+      "weak": {
+        "name": "weak.payable-agents.eth",
+        "account": "0x6647b806E3b4921f19Aec6d8Ea7df089d11d4b2f",
+        "txs": {
+          "spawn": {
+            "hash": "0x81e5152f200e4af2f0b6c65b3bdadfcc22f2b2b21c4535b290c7767ee1252d85",
+            "block": 12282000
+          },
+          "records": {
+            "hash": "0xad4942ad7960672c748ea34cc40488ed252f5115069494d594768ac19b77e1e8",
+            "block": 12282001
+          },
+          "prune": {
+            "hash": "0xa3e25c023a265c80e67401c8549743e915471231abf2532944504ca97a4554c9",
+            "block": 12282003
+          },
+          "emptyRecords": {
+            "hash": "0x8311f067f62f1a7a0d2e41f1f0ad6a0dfe236a47baf38e402a9781045ac046ed",
+            "block": 12282014
+          }
+        }
+      }
+    },
+    "txs": {
+      "deployResolver": {
+        "hash": "0x46a24d949bd2277570579a2f0158543194f575fed609f88fb7b99043b19b504f",
+        "block": 12281966
+      },
+      "registerParent": {
+        "hash": "0xdc5d8dc2ff723de60c73a3a79fb510e6da7263a2bb67df33823c1820e24d31fc",
+        "block": 12281975
+      },
+      "deploySubregistry": {
+        "hash": "0x1e4ef6b1ea71a59ae09f53e3757a1a781502655429d4344b0265255e302ab018",
+        "block": 12281981
+      },
+      "wireSubregistry": {
+        "hash": "0x0c99bdfd1c13aa7c99172e9a4f54dbe8632f75029ab321c61504370826f44ca0",
+        "block": 12281983
+      },
+      "parentContext": {
+        "hash": "0x3cf8843889a470b1eedc958a18ff1745030c48f7d9301571baf835ec43271135",
+        "block": 12282016
+      }
+    }
+  },
+  "preferenceAgent": {
+    "update-1": {
+      "hash": "0x36d7427803fda34d805ed538b3dbe8647af98116cd16898df77947d507eda98e",
+      "block": 12282024
+    },
+    "update-2": {
+      "hash": "0x10e95bd4f1b0586aefda382bdedf7e0162e98ace819c2b8285be72248fe74b01",
+      "block": 12282029
+    }
+  }
 }

@@ -102,6 +102,20 @@ export type EnsDeployment = {
   agentName: string // ENSIP-26 records for the payer agent
   agentResolver: Address
   txs: Record<string, TxRef> // registerPayee, setPreference, grantAgent, agentUpdate, setMalformed, agentRecords
+  agents?: Record<string, AgentEvidence> // ENSIP-25: ERC-8004 entries linked both ways, keyed by ENS name
+  fleet?: FleetEvidence // ENSv2 subtree of payee agents
+  preferenceAgent?: Record<string, TxRef> // self-updating ENSIP-31 record: each switch the payee agent wrote
+}
+
+export type AgentEvidence = { agentId: string; agent: Address; register: TxRef; uri: TxRef; link: TxRef }
+
+export type FleetEvidence = {
+  parent: string // e.g. payable-agents.eth
+  resolver: Address
+  subregistry: Address // UserRegistry proxy holding the subnames
+  manager: Address
+  txs: Record<string, TxRef>
+  agents: Record<string, { name: string; account: Address; resolver?: Address; txs: Record<string, TxRef>; agentId?: string }>
 }
 
 // One line of ledger/payments.jsonl. hash = keccak256 of the canonical JSON of every other field

@@ -95,6 +95,32 @@ export async function setDataRecords(wallet: Wallet, name: string, records: Reco
   return hash
 }
 
+/** One multicall of any records on a name (addr, text, data); every record is read back before it returns. */
+export async function setRecords(wallet: Wallet, name: string, r: { addr?: Address; text?: Record<string, string>; data?: Record<string, Hex> }): Promise<Hex> {
+  const norm = normalize(name)
+  const resolver = await resolverOf(wallet, norm)
+  const dns = dnsEncode(norm)
+  const calls = [
+    ...(r.addr ? [encodeFunctionData({ abi: permissionedResolverAbi, functionName: 'setAddress', args: [dns, 60n, r.addr] })] : []),
+    ...Object.entries(r.text ?? {}).map(([k, v]) => encodeFunctionData({ abi: permissionedResolverAbi, functionName: 'setText', args: [dns, k, v] })),
+    ...Object.entries(r.data ?? {}).map(([k, v]) => encodeFunctionData({ abi: permissionedResolverAbi, functionName: 'setData', args: [dns, k, v] })),
+  ]
+  if (!calls.length) throw new Error('no records')
+  const { hash } = await send(wallet, { address: resolver, abi: permissionedResolverAbi, functionName: 'multicall', args: [calls] })
+  const node = namehash(norm)
+  await until('records read back on ' + norm, async () => {
+    const [a, t, d] = await Promise.all([
+      r.addr ? readRecord(wallet, resolver, norm, 'addr', [node]) : null,
+      Promise.all(Object.keys(r.text ?? {}).map(k => readRecord(wallet, resolver, norm, 'text', [node, k]))),
+      Promise.all(Object.keys(r.data ?? {}).map(k => readRecord(wallet, resolver, norm, 'data', [node, k]))),
+    ])
+    return (!r.addr || a.toLowerCase() === r.addr.toLowerCase())
+      && Object.values(r.text ?? {}).every((v, i) => t[i] === v)
+      && Object.values(r.data ?? {}).every((v, i) => String(d[i]).toLowerCase() === v.toLowerCase())
+  })
+  return hash
+}
+
 /** Sets text records (ENSIP-26 agent-context, agent-endpoint[...]) in one multicall and waits until each reads back. */
 export async function setAgentRecords(wallet: Wallet, name: string, records: Record<string, string>): Promise<Hex> {
   const norm = normalize(name)

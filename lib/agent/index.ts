@@ -1,5 +1,6 @@
 import { parseUnits, getAddress, type Address, type Hex, type PublicClient } from 'viem'
 import { resolvePreference } from '../ens/index'
+import { IDENTITY_REGISTRY, verifyAgentLink, type AgentLink } from '../ens/ensip25'
 import { SEPOLIA, LIMITS, SLIPPAGE_BPS, ZERO_ADDRESS } from '../config'
 import { bestRoute, sepoliaClient, NO_SWAP, type Pool } from './route'
 import { payRouterAbi } from '../abi/payRouter'
@@ -26,8 +27,11 @@ export type Plan = {
   pool: Pool
   mode: 'instant' | 'held' | 'refused'
   reason?: string
+  agentLink: AgentLink // ENSIP-25 verification of the payee name against the ERC-8004 registry, both directions
   block: number // block every read of this plan was pinned to
 }
+
+const unlinked = (name: string): AgentLink => ({ name, verified: false, agentId: null, registry: IDENTITY_REGISTRY.address, key: null, registryClaimsName: false, nameAttestsEntry: false, owner: null, agentWallet: null, reason: 'not checked' })
 
 /** remainingToday: what PayRouter.pay may still move today (on-chain daily cap); omit to judge by the per-payment cap alone. */
 export function modeFor(amountIn: bigint, remainingToday?: bigint): { mode: Plan['mode']; reason?: string } {
@@ -48,8 +52,12 @@ export async function planPayment(req: { name: string; amount: string; token: 'U
     name: req.name, node: r.node, recordStatus: r.preference.status, recordRaw: r.raw, block: Number(block),
     tokenIn: USDC.address as Address, amountIn,
   }
-  const refuse = (reason: string): Plan => ({ ...base, recipient: r.address ?? ZERO_ADDRESS, tokenOut: USDC.address, quoteOut: 0n, minAmountOut: 0n, pool: NO_SWAP, mode: 'refused', reason })
+  let agentLink: AgentLink | undefined
+  const refuse = (reason: string): Plan => ({ ...base, agentLink: agentLink ?? unlinked(r.name), recipient: r.address ?? ZERO_ADDRESS, tokenOut: USDC.address, quoteOut: 0n, minAmountOut: 0n, pool: NO_SWAP, mode: 'refused', reason })
   if (!r.address || lc(r.address) === lc(ZERO_ADDRESS)) return refuse('name has no ETH addr record')
+  // ENSIP-25 gate: pay only a name that is linked to an ERC-8004 agent entry in both directions.
+  agentLink = await verifyAgentLink(r.name, client)
+  if (!agentLink.verified) return refuse('ENSIP-25 link does not verify: ' + agentLink.reason)
 
   let route: { tokenOut: Address; pool: Pool; quoteOut: bigint } | null = null
   const skipped: string[] = []
@@ -72,7 +80,7 @@ export async function planPayment(req: { name: string; amount: string; token: 'U
     : undefined
   const m = modeFor(amountIn, remaining)
   const notes = [r.preference.status !== 'valid' ? `record ${r.preference.status}: ignored per ENSIP-31, paying USDC to the addr record` : '', ...skipped.map(s => 'skipped ' + s), m.reason ?? '']
-  return { ...base, recipient: getAddress(r.address), tokenOut: route.tokenOut, pool: route.pool, quoteOut: route.quoteOut, minAmountOut, mode: m.mode, reason: notes.filter(Boolean).join('; ') || undefined }
+  return { ...base, agentLink, recipient: getAddress(r.address), tokenOut: route.tokenOut, pool: route.pool, quoteOut: route.quoteOut, minAmountOut, mode: m.mode, reason: notes.filter(Boolean).join('; ') || undefined }
 }
 
 /** JSON-safe view (bigints as decimal strings). */

@@ -3,7 +3,10 @@
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import type { PublicClient } from 'viem'
 import { z } from 'zod'
-import { resolvePreference } from '../lib/ens/index'
+import { resolveAgentRecords, resolvePreference } from '../lib/ens/index'
+import { verifyAgentLink } from '../lib/ens/ensip25'
+import { resolveOwnedAccounts } from '../lib/ens/ensip28'
+import { SEPOLIA } from '../lib/config'
 import { planPayment, toJson } from '../lib/agent/index'
 import { listHeld } from '../lib/blox/read'
 
@@ -22,6 +25,14 @@ export function registerTools(server: McpServer, client: PublicClient, opts: { p
     description: "Read an ENS name's ENSIP-31 payment-preference record and addr record live from Sepolia ENSv2.",
     inputSchema: { name: payArgs.name },
   }, ({ name }) => run(() => resolvePreference(name, client)))
+
+  server.registerTool('resolve_agent_identity', {
+    description: "Read an ENS name as an agent identity, live from Sepolia ENSv2: ENSIP-26 agent-context and endpoints, the ENSIP-25 link to its ERC-8004 registry entry verified in both directions, and its ENSIP-28 owned accounts with each account's signed consent checked.",
+    inputSchema: { name: payArgs.name },
+  }, ({ name }) => run(async () => {
+    const [records, link, accounts] = await Promise.all([resolveAgentRecords(name, client), verifyAgentLink(name, client), resolveOwnedAccounts(name, SEPOLIA.chainId, client)])
+    return { name, records, link, accounts }
+  }))
 
   server.registerTool('quote_payment', {
     description: 'Plan a payment without sending it: recipient, the asset the payee asked for (tokenOut), live Uniswap v4 quote, minimum out and whether it settles instantly, is held for owner approval, or is refused.',
