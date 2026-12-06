@@ -17,7 +17,8 @@
     "ens:agent": "tsx scripts/ens/agent-records.ts",
     "pay": "tsx scripts/agent/pay.ts",
     "mcp": "tsx mcp/stdio.ts",
-    "audit": "tsx scripts/ledger/audit.ts",
+    "ledger:audit": "tsx scripts/ledger/audit.ts",
+    "blox:verify": "tsx scripts/blox/verify.ts",
     "web:dev": "vite --config web/vite.config.ts",
     "web:build": "vite build --config web/vite.config.ts",
     "docs:check": "tsx scripts/docs/check.ts"
