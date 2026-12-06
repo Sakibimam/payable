@@ -17,6 +17,7 @@
     "ens:delegate": "tsx scripts/ens/delegate.ts",
     "ens:agent": "tsx scripts/ens/agent-records.ts",
     "pay": "tsx scripts/agent/pay.ts",
+    "uniswap:quote": "tsx scripts/agent/uniswap-quote.ts",
     "mcp": "tsx mcp/stdio.ts",
     "ledger:audit": "tsx scripts/ledger/audit.ts",
     "ledger:sync": "tsx scripts/ledger/sync.ts",
