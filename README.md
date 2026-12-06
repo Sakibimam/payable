@@ -2,13 +2,15 @@
 
 **Get paid the way your ENS name says.** A payee publishes an ENSIP-31 payment preference on their ENS name. An AI agent told "pay maya.eth 5 USDC" reads it, converts on Uniswap v4, and delivers the asset the payee asked for, from a Bloxchain governed account that can call exactly one contract.
 
+Live demo: **https://payable-five.vercel.app**
+
 Everything runs on Ethereum Sepolia: ENSv2 resolvers, the Uniswap v4 PoolManager, the official Bloxchain BasicFactory. Every step below links its transaction.
 
 ## What it does
 
 1. **The payee speaks once.** The payee publishes an ordered list of ERC-7930 assets (WETH on Sepolia, then USDC on Sepolia) as the ENSIP-24 data record `payment-preference`, and can delegate that single record to their own agent with ENSv2 Enhanced Access Control.
 2. **The payer agent obeys it.** Claude calls the Payable MCP tool. The planner resolves the record spec-exactly, quotes Uniswap v4 live, and pays through PayRouter, which swaps USDC into the asset the payee chose and `take`s it straight to the payee in one transaction.
-3. **The account governs the agent.** The agent holds a Bloxchain role, not a wallet. Up to 5 USDC it pays at once. Up to 50 USDC the payment waits in the Bloxchain time lock until the owner approves or cancels. Anything else, including a direct token transfer, reverts on-chain.
+3. **The account governs the agent.** The agent holds a Bloxchain role, not a wallet. Up to 5 USDC it pays at once. Up to 50 USDC the payment waits in the Bloxchain time lock until the owner approves or cancels, either from the CLI or from the web queue: the owner signs EIP-712 typed data in their wallet and [server/relay.ts](server/relay.ts) checks the signer against the account before the broadcaster submits it. Anything else, including a direct token transfer, reverts on-chain.
 
 ## Architecture
 
@@ -48,7 +50,7 @@ Every payment request ends in exactly one outcome, decided from on-chain reads p
 | Above 50 USDC | **Refuse** before any transaction, recorded in the ledger ([lib/agent/index.ts#L30](lib/agent/index.ts#L30)) |
 | Any call other than PayRouter | **Revert** on-chain: the account whitelists only `pay` and `payHeld` on PayRouter |
 
-Price protection: `minAmountOut` is the live V4Quoter quote minus 1%, enforced in PayRouter. Pools are discovered live by quoting every standard fee tier (100/1, 500/10, 3000/60, 10000/200, hookless). A payment counts as done only when the receipt succeeds, exactly one matching `Paid` event is emitted and the payee balance rose by at least `minAmountOut` ([lib/agent/execute.ts#L32](lib/agent/execute.ts#L32)). Limits live in `lib/config.ts` and are immutable in the deployed PayRouter.
+Price protection: `minAmountOut` is the live V4Quoter quote minus 1%, enforced in PayRouter. Pools are discovered live by quoting every standard fee tier (100/1, 500/10, 3000/60, 10000/200, hookless). A payment counts as done only when the receipt succeeds, exactly one matching `Paid` event is emitted and the payee balance rose by at least `minAmountOut` ([lib/agent/execute.ts#L33](lib/agent/execute.ts#L33)). Limits live in `lib/config.ts` and are immutable in the deployed PayRouter.
 
 ## Where each sponsor is load-bearing
 
@@ -60,7 +62,7 @@ Price protection: `minAmountOut` is the live V4Quoter quote minus 1%, enforced i
 **Bloxchain** (the agent is governed, not trusted):
 - PayRouter only answers the governed account [contracts/src/PayRouter.sol#L65](contracts/src/PayRouter.sol#L65); `pay` [contracts/src/PayRouter.sol#L69](contracts/src/PayRouter.sol#L69) and `payHeld` [contracts/src/PayRouter.sol#L74](contracts/src/PayRouter.sol#L74).
 - Agent payments go through Bloxchain meta-transactions under the agent role [lib/blox/ops.ts#L137](lib/blox/ops.ts#L137); held payments enter the time lock with `executeWithTimeLock` [lib/blox/ops.ts#L192](lib/blox/ops.ts#L192) and the owner decides with [lib/blox/governance.ts#L26](lib/blox/governance.ts#L26).
-- The target whitelist of the account is set in one guard-config batch [lib/blox/governance.ts#L142](lib/blox/governance.ts#L142).
+- The target whitelist of the account is set in one guard-config batch [lib/blox/governance.ts#L144](lib/blox/governance.ts#L144).
 
 **ENS** (the payee decides, the name is the source of truth):
 - ENSIP-31 / ERC-7930 parser with whole-record rejection [lib/ensip31.ts#L70](lib/ensip31.ts#L70); resolution through the ENSv2 UniversalResolver [lib/ens/index.ts#L47](lib/ens/index.ts#L47), [lib/ens/index.ts#L72](lib/ens/index.ts#L72).
@@ -68,15 +70,54 @@ Price protection: `minAmountOut` is the live V4Quoter quote minus 1%, enforced i
 
 ## On-chain evidence (Sepolia)
 
+### Governed payer
+
+Account [0x96b96845312925fEf0164160622C0D293BC8cdC2](https://sepolia.etherscan.io/address/0x96b96845312925fEf0164160622C0D293BC8cdC2), PayRouter [0x7bcb2d547651e253ddeaae92154b94e408f468da](https://sepolia.etherscan.io/address/0x7bcb2d547651e253ddeaae92154b94e408f468da), owner [0x9e38Cc6a604e8F9b8F66f35DAFA72a4A2aC2657e](https://sepolia.etherscan.io/address/0x9e38Cc6a604e8F9b8F66f35DAFA72a4A2aC2657e), agent [0x2eECf9EE31007D0d1b450A4526Ed68A3a1D84730](https://sepolia.etherscan.io/address/0x2eECf9EE31007D0d1b450A4526Ed68A3a1D84730). Cap 5 USDC, held maximum 50 USDC, time lock 86400 s.
+
+| Step | Transaction | Block |
+|---|---|---|
+| Bloxchain BasicAccount minted from the official BasicFactory | [0xb160725a...](https://sepolia.etherscan.io/tx/0xb160725af3edecbb93c24f91d44f1a1ae40792cb56db3f6aaa1f786780b14720) | 12280413 |
+| PayRouter deployed (cap and held maximum immutable) | [0xd1ebfa1b...](https://sepolia.etherscan.io/tx/0xd1ebfa1ba98073c7b073c5498e0dfb3e848de9130b4b440fdccb74c85f52ba95) | 12280415 |
+| PayRouter pay / payHeld whitelisted as the only target of the account | [0x18777182...](https://sepolia.etherscan.io/tx/0x18777182ad6093dc6e22a1ff09b274f4ede9e0e7f6e7536e77862b5346d8e004) | 12280419 |
+| Agent role granted pay and request-held only | [0xfb254300...](https://sepolia.etherscan.io/tx/0xfb2543003e225407255d095d0bbc74baefa53cf0677f0922cd09ad02f46b4ab5) | 12280420 |
+| approveRouter | [0xd35a4b52...](https://sepolia.etherscan.io/tx/0xd35a4b524886796ff1e6cbf07ffc3af374f3c7117a7edc3d4d7a715a0d2ad578) | 12280421 |
+| Governed account funded with USDC | [0x4d817988...](https://sepolia.etherscan.io/tx/0x4d8179882155eaa8db28d6b98ae9e939a853a4df64ece28b54a63c132a45b7f5) | 12280690 |
+| Agent requests a payment above the cap: held in the Bloxchain time lock | [0x36b33d0c...](https://sepolia.etherscan.io/tx/0x36b33d0c34aaafdd0eabce6dbe012acb96fa85cb1912d98d59d0c0b4bd508761) | 12280424 |
+| Owner approves the held payment: Uniswap v4 swap, payee receives the asset | [0x004fb1e1...](https://sepolia.etherscan.io/tx/0x004fb1e1a5e70d46599a50888e51f1a533a08cb9bb537e7808c0d067b9dbc53b) | 12280425 |
+| Agent attempts a direct USDC transfer: reverts on-chain (TargetNotWhitelisted) | [0x56b366eb...](https://sepolia.etherscan.io/tx/0x56b366ebaa561e84eaf51dfa81c97a2b7521a7765afb594d3051496763c4eec9) | 12280426 |
+
 ### ENS
 
-Payee **maya.eth** [0x1dE48031cB46A482850d6ECEa5C1997Bb4E0009C](https://sepolia.etherscan.io/address/0x1dE48031cB46A482850d6ECEa5C1997Bb4E0009C) with resolver [0x1Fd3AC7D8e8a2357B673B20491C9a9f92baDf024](https://sepolia.etherscan.io/address/0x1Fd3AC7D8e8a2357B673B20491C9a9f92baDf024); payee agent [0x10e69E8Bb9f14f5C1Dd05b0A66cDE9e1d63a8BF4](https://sepolia.etherscan.io/address/0x10e69E8Bb9f14f5C1Dd05b0A66cDE9e1d63a8BF4).
+Payee **maya.eth** [0x1dE48031cB46A482850d6ECEa5C1997Bb4E0009C](https://sepolia.etherscan.io/address/0x1dE48031cB46A482850d6ECEa5C1997Bb4E0009C) with resolver [0x1Fd3AC7D8e8a2357B673B20491C9a9f92baDf024](https://sepolia.etherscan.io/address/0x1Fd3AC7D8e8a2357B673B20491C9a9f92baDf024); payee agent [0x10e69E8Bb9f14f5C1Dd05b0A66cDE9e1d63a8BF4](https://sepolia.etherscan.io/address/0x10e69E8Bb9f14f5C1Dd05b0A66cDE9e1d63a8BF4). Malformed record on **omar.eth**. Payer agent records on **payable-agent.eth**.
 
 | Step | Transaction | Block |
 |---|---|---|
 | Payee resolver deployed (ENSv2 PermissionedResolver, ENSIP-24 data records) | [0x2baae40a...](https://sepolia.etherscan.io/tx/0x2baae40a03e150b035bb956614f7e8a9f33437055862c96f08c8e8a3c95caa0a) | 12280388 |
 | Payee name registered on ENSv2 | [0x53af53d5...](https://sepolia.etherscan.io/tx/0x53af53d593b065ebf95fc4bf16871d4250fd8a7a3c7fe8226188fc3794d4b937) | 12280398 |
 | Payee addr record set | [0x092508b7...](https://sepolia.etherscan.io/tx/0x092508b706b51ef4e46414b5b9d311a414c3f6a9153745c359835fa5454fa794) | 12280399 |
+| registerMalformed | [0xb265a767...](https://sepolia.etherscan.io/tx/0xb265a76775a95b2f84720d9fff09514158a99540431fc48002d9307a6e573b5b) | 12280410 |
+| setMalformedAddr | [0xe23f6592...](https://sepolia.etherscan.io/tx/0xe23f6592641ad1bfafb496aa90d7d89a9cb8d04921860329a3d1950988c627da) | 12280411 |
+| deployAgentResolver | [0x6661e891...](https://sepolia.etherscan.io/tx/0x6661e89182db43b1c64e5e6bc0ee644dc4f2acd10271279d8bcb2ce0ecd693c0) | 12280412 |
+| registerAgent | [0xef7a4b19...](https://sepolia.etherscan.io/tx/0xef7a4b19e184c38767b8d51d88167a1e9a112a0f3000c59af6cd48d0c07cf0db) | 12280422 |
+| setAgentAddr | [0x2a7fcaa2...](https://sepolia.etherscan.io/tx/0x2a7fcaa29495bd32e9ef73e06f951da11d4b5e5f7d13033446f9216bc23bef3e) | 12280423 |
+| ENSIP-31 payment-preference record published (ENSIP-24 data record) | [0xe7863475...](https://sepolia.etherscan.io/tx/0xe7863475edc1b6bad3323964b4977b51e57feb8632d52338888d32454be79f27) | 12280426 |
+| Malformed ENSIP-31 record published on a second name (ignored by every payer) | [0xd0ba19a9...](https://sepolia.etherscan.io/tx/0xd0ba19a9f22429fbf40c670ce4212a620120ca60b0503b10f8907cd83bca85b9) | 12280428 |
+| Enhanced Access Control: payee agent may set only payment-preference | [0x53701b90...](https://sepolia.etherscan.io/tx/0x53701b906383158fc1d34666a0e0a9758305b7fb513007cd932763bdd6c0c338) | 12280429 |
+| Payee agent updates the preference under its scoped grant | [0xfc40db98...](https://sepolia.etherscan.io/tx/0xfc40db98060c1400b064a6a72c4a57959115bf7f65c22bcef2e7d805ef855ce2) | 12280430 |
+| agentDenied | [0xb05955c2...](https://sepolia.etherscan.io/tx/0xb05955c2427d14504a5360043af76d755c2953995a8b37263225f07ca55f4741) | 12280431 |
+| ENSIP-26 agent records for the payer agent | [0x15fc928a...](https://sepolia.etherscan.io/tx/0x15fc928adee81399db1229b995e53714d397fe877639bac058f3c88dd802e90a) | 12280720 |
+
+### Payments made by the agent (ledger/payments.jsonl, hash-chained)
+
+| Kind | Payee | Amount | Status | Transaction |
+|---|---|---|---|---|
+| pay | maya.eth | 1 USDC | settled | [0x3abf962c...](https://sepolia.etherscan.io/tx/0x3abf962ccc708a311669796c4b8843e3658c77d319a6fba2a5289374eba1a349) |
+| held-request | maya.eth | 30 USDC | held | [0x7e9ff115...](https://sepolia.etherscan.io/tx/0x7e9ff1153cfca183a865573ddc6af9032483f5e868caa399085e0ff1ebe3d23c) |
+| held-approve | maya.eth | 30 USDC | approved | [0x3843a031...](https://sepolia.etherscan.io/tx/0x3843a031be2d32de07afe50d26f15d180ffb4ed7a5fdc338825d1e172f6edd0b) |
+| pay | omar.eth | 1 USDC | settled | [0x8d53992b...](https://sepolia.etherscan.io/tx/0x8d53992b33c6279e903de41c7832e397f34dcb740218c6ddc1616b21a3197cfc) |
+| held-request | maya.eth | 8 USDC | held | [0x41207219...](https://sepolia.etherscan.io/tx/0x4120721973efd5af3d942d000e85092cd4529e9dabe296a928cbcc0f6a396de0) |
+| held-approve | maya.eth | 8 USDC | approved | [0x09f13e7c...](https://sepolia.etherscan.io/tx/0x09f13e7cbd7c0744f02b005c07f00ac21e92d2049dd1a90b9561ec5bc994dc01) |
+| held-request | maya.eth | 10 USDC | held | [0xa99f1183...](https://sepolia.etherscan.io/tx/0xa99f11839c954895f133ad7a313012215f8fbad97f1db99d92ad9e5e3e40d4e2) |
 
 ## Setup
 
@@ -99,7 +140,7 @@ Add to `~/Library/Application Support/Claude/claude_desktop_config.json`, then a
 { "mcpServers": { "payable": { "command": "npx", "args": ["tsx", "/absolute/path/to/payable/mcp/stdio.ts"] } } }
 ```
 
-Tools: `resolve_payment_preference`, `quote_payment`, `pay`, `list_held_payments` ([mcp/stdio.ts#L40](mcp/stdio.ts#L40)). Details in [mcp/README.md](mcp/README.md).
+Tools: `resolve_payment_preference`, `quote_payment`, `pay`, `list_held_payments` ([mcp/stdio.ts#L39](mcp/stdio.ts#L39)). Details in [mcp/README.md](mcp/README.md).
 
 ## More
 

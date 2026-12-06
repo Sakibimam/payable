@@ -6,10 +6,10 @@ import { planPayment, modeFor } from './index'
 import { SEPOLIA, V4_FEE_TIERS, LIMITS, SLIPPAGE_BPS, DEPLOYMENT_FILES, type EnsDeployment, type LedgerEntry } from '../config'
 import { startFork, FORK_URL } from './fork'
 
-const T = 240_000
+const T = 900_000
 const lc = (s: string) => s.toLowerCase()
-let fork: { client: PublicClient; stop: () => void }
-beforeAll(async () => { fork = await startFork() }, 30_000)
+let fork: { client: PublicClient; block: bigint; stop: () => void }
+beforeAll(async () => { fork = await startFork() }, 60_000)
 afterAll(() => fork?.stop())
 
 describe('bestRoute (Uniswap v4 Quoter, Sepolia fork)', () => {

@@ -7,3 +7,11 @@ broadcast/
 .next/
 dist/
 .vercel
+BRIEF.md
+STATUS.md
+gtm/
+web/design-research/
+web/dist/
+.vercel/
+.env.*
+!.env.example

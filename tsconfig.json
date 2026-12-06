@@ -23,6 +23,6 @@
     "mcp",
     "scripts",
     "test",
-    "api"
+    "server"
   ]
 }

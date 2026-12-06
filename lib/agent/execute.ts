@@ -6,7 +6,7 @@ import { SEPOLIA, ZERO_ADDRESS, type LedgerEntry } from '../config'
 import { sepoliaClient, type Plan } from './index'
 
 type NewEntry = Omit<LedgerEntry, 'seq' | 'ts' | 'prevHash' | 'hash'>
-export type ExecOpts = { client?: PublicClient; record?: (e: NewEntry) => LedgerEntry }
+export type ExecOpts = { client?: PublicClient; record?: (e: NewEntry) => LedgerEntry; relayUrl?: string }
 const ledger = () => import('../ledger/index')
 const recorder = async (o: ExecOpts) => o.record ?? (await ledger()).appendEntry
 
@@ -67,6 +67,19 @@ export async function executePlan(plan: Plan, o: ExecOpts = {}): Promise<LedgerE
   return record({ ...base, kind: 'pay', txHash, block: s.block, status: 'settled', amountOut: s.amountOut.toString(), bloxTxId: null })
 }
 
+/** Owner signs locally, the deployed web relay (/api/relay) broadcasts: the same path the browser wallet takes. */
+async function relayViaWeb(url: string, bloxTxId: bigint, client: PublicClient): Promise<{ txHash: Hex }> {
+  const { buildOwnerDecision } = await import('../blox/read')
+  const { signer } = await import('../blox/ops')
+  const typed = await buildOwnerDecision(bloxTxId, 'approve', client)
+  const signature = await signer('OWNER').signTypedData(typed as any)
+  const { toJson } = await import('./index')
+  const res = await fetch(url.replace(/\/$/, '') + '/api/relay', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(toJson({ typedData: typed, signature })) })
+  const body = (await res.json()) as { txHash?: Hex; error?: string }
+  if (!res.ok || !body.txHash) throw new Error(`relay ${res.status}: ${body.error ?? 'no txHash'}`)
+  return { txHash: body.txHash }
+}
+
 async function requestEntry(bloxTxId: bigint): Promise<LedgerEntry> {
   const e = (await ledger()).readLedger().find(x => x.kind === 'held-request' && x.bloxTxId === bloxTxId.toString())
   if (!e) throw new Error(`held payment ${bloxTxId} has no held-request entry in the ledger`)
@@ -84,7 +97,7 @@ export async function approveHeldPayment(bloxTxId: bigint, o: ExecOpts = {}): Pr
   const held = (await listHeld(client)).find(x => x.bloxTxId === bloxTxId)
   if (held?.status !== 'pending') throw new Error(`held payment ${bloxTxId} is ${held?.status ?? 'unknown'}, not pending`)
   const before = await balanceOf(client, held.params.tokenOut, held.params.recipient)
-  const { txHash } = await approveHeld(bloxTxId)
+  const { txHash } = o.relayUrl ? await relayViaWeb(o.relayUrl, bloxTxId, client) : await approveHeld(bloxTxId)
   const s = await settle(client, txHash, held.params, before, true)
   return (await recorder(o))({ ...carry(req), kind: 'held-approve', txHash, block: s.block, status: 'approved', amountOut: s.amountOut.toString() })
 }
