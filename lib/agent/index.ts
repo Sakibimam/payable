@@ -1,0 +1,72 @@
+import { parseUnits, getAddress, type Address, type Hex, type PublicClient } from 'viem'
+import { resolvePreference } from '../ens/index'
+import { SEPOLIA, LIMITS, SLIPPAGE_BPS, ZERO_ADDRESS } from '../config'
+import { bestRoute, sepoliaClient, NO_SWAP, type Pool } from './route'
+
+export { bestRoute, sepoliaClient, type Pool }
+
+const USDC = SEPOLIA.tokens.USDC
+const lc = (a: string) => a.toLowerCase()
+
+// Browser-safe: nothing in this import graph touches fs or node built-ins. lib/agent/execute.ts holds the Node half.
+
+export type Plan = {
+  name: string
+  node: Hex
+  recordStatus: 'valid' | 'malformed' | 'empty'
+  recordRaw: Hex | null
+  recipient: Address
+  tokenIn: Address
+  tokenOut: Address
+  amountIn: bigint
+  quoteOut: bigint
+  minAmountOut: bigint
+  pool: Pool
+  mode: 'instant' | 'held' | 'refused'
+  reason?: string
+  block: number // block every read of this plan was pinned to
+}
+
+export function modeFor(amountIn: bigint): { mode: Plan['mode']; reason?: string } {
+  if (amountIn <= LIMITS.cap) return { mode: 'instant' }
+  if (amountIn <= LIMITS.heldMax) return { mode: 'held', reason: `above the ${LIMITS.cap} instant cap: held in the Bloxchain time lock for owner approval` }
+  return { mode: 'refused', reason: `above the ${LIMITS.heldMax} held maximum` }
+}
+
+export async function planPayment(req: { name: string; amount: string; token: 'USDC' }, client: PublicClient = sepoliaClient()): Promise<Plan> {
+  if (req.token !== 'USDC') throw new Error('only USDC payments are supported, got ' + req.token)
+  if (!/^\d+(\.\d{1,6})?$/.test(req.amount.trim())) throw new Error('amount must be a positive decimal with at most 6 places, got ' + req.amount)
+  const amountIn = parseUnits(req.amount.trim(), USDC.decimals)
+  if (amountIn <= 0n) throw new Error('amount must be positive')
+  const block = await client.getBlockNumber()
+  const r = await resolvePreference(req.name, client)
+  const base = {
+    name: req.name, node: r.node, recordStatus: r.preference.status, recordRaw: r.raw, block: Number(block),
+    tokenIn: USDC.address as Address, amountIn,
+  }
+  const refuse = (reason: string): Plan => ({ ...base, recipient: r.address ?? ZERO_ADDRESS, tokenOut: USDC.address, quoteOut: 0n, minAmountOut: 0n, pool: NO_SWAP, mode: 'refused', reason })
+  if (!r.address || lc(r.address) === lc(ZERO_ADDRESS)) return refuse('name has no ETH addr record')
+
+  let route: { tokenOut: Address; pool: Pool; quoteOut: bigint } | null = null
+  const skipped: string[] = []
+  if (r.preference.status === 'valid') {
+    for (const e of r.preference.entries) {
+      if (e.chainId !== SEPOLIA.chainId) { skipped.push(`chain ${e.chainId} is not Sepolia`); continue }
+      const tokenOut = e.token ? getAddress(e.token) : (ZERO_ADDRESS as Address)
+      const q = await bestRoute(client, tokenOut, amountIn, block)
+      if (q) { route = { tokenOut, ...q }; break }
+      skipped.push(`no live v4 route USDC -> ${tokenOut}`)
+    }
+    if (!route) return refuse('no payment-preference entry is payable from USDC on Sepolia: ' + skipped.join('; '))
+  } else {
+    // ENSIP-31: an empty or malformed record is ignored as a whole; pay the sent asset to the addr record.
+    route = { tokenOut: USDC.address, pool: NO_SWAP, quoteOut: amountIn }
+  }
+  const minAmountOut = (route.quoteOut * BigInt(10_000 - SLIPPAGE_BPS)) / 10_000n
+  const m = modeFor(amountIn)
+  const notes = [r.preference.status !== 'valid' ? `record ${r.preference.status}: ignored per ENSIP-31, paying USDC to the addr record` : '', ...skipped.map(s => 'skipped ' + s), m.reason ?? '']
+  return { ...base, recipient: getAddress(r.address), tokenOut: route.tokenOut, pool: route.pool, quoteOut: route.quoteOut, minAmountOut, mode: m.mode, reason: notes.filter(Boolean).join('; ') || undefined }
+}
+
+/** JSON-safe view (bigints as decimal strings). */
+export const toJson = (v: unknown): unknown => JSON.parse(JSON.stringify(v, (_k, x) => (typeof x === 'bigint' ? x.toString() : x)))

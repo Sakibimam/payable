@@ -1,4 +1,4 @@
-import { getAddress, isHex, type Hex } from 'viem'
+import { bytesToHex, getAddress, hexToBytes, isHex, type Hex } from 'viem'
 
 export type InteropAddress = {
   chainType: 'eip155' | 'solana'
@@ -34,20 +34,20 @@ function parseAt(b: Uint8Array, at: number): { entry: InteropAddress; end: numbe
   if (refLen === 0 && addrLen === 0) throw new Error('ERC-7930: empty chain reference and address')
   const addr = b.subarray(p, p + addrLen)
   const end = p + addrLen
-  const raw = ('0x' + Buffer.from(b.subarray(at, end)).toString('hex')) as Hex
+  const raw = bytesToHex(b.subarray(at, end))
   if (chainType === 'solana') {
-    return { entry: { chainType, address: addrLen ? (('0x' + Buffer.from(addr).toString('hex')) as Hex) : null, raw }, end }
+    return { entry: { chainType, address: addrLen ? bytesToHex(addr) : null, raw }, end }
   }
   if (refLen === 0) throw new Error('ERC-7930: eip155 entry needs a chain reference')
   if (refLen > 6 || ref[0] === 0) throw new Error('ERC-7930: eip155 chain reference must be minimal big-endian')
   if (addrLen !== 0 && addrLen !== 20) throw new Error('ERC-7930: eip155 address must be 20 bytes')
   const chainId = ref.reduce((n, x) => n * 256 + x, 0)
-  return { entry: { chainType, chainId, address: addrLen ? (('0x' + Buffer.from(addr).toString('hex')) as Hex) : null, raw }, end }
+  return { entry: { chainType, chainId, address: addrLen ? bytesToHex(addr) : null, raw }, end }
 }
 
 function toBytes(hex: Hex): Uint8Array {
   if (!isHex(hex) || hex.length % 2) throw new Error('not hex')
-  return Uint8Array.from(Buffer.from(hex.slice(2), 'hex'))
+  return hexToBytes(hex)
 }
 
 export function parseInteropAddress(hex: Hex): InteropAddress {

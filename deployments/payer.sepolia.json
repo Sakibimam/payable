@@ -1,0 +1,50 @@
+{
+  "chainId": 11155111,
+  "account": "0x96b96845312925fEf0164160622C0D293BC8cdC2",
+  "payRouter": "0x7bcb2d547651e253ddeaae92154b94e408f468da",
+  "owner": "0x9e38Cc6a604e8F9b8F66f35DAFA72a4A2aC2657e",
+  "broadcaster": "0x90E3fD02952C694d5bF059Fa90e4d04B6Ef0b3a0",
+  "agent": "0x2eECf9EE31007D0d1b450A4526Ed68A3a1D84730",
+  "recovery": "0x9e38Cc6a604e8F9b8F66f35DAFA72a4A2aC2657e",
+  "timeLockPeriodSec": 86400,
+  "cap": "5000000",
+  "heldMax": "50000000",
+  "txs": {
+    "mint": {
+      "hash": "0xb160725af3edecbb93c24f91d44f1a1ae40792cb56db3f6aaa1f786780b14720",
+      "block": 12280413
+    },
+    "deployPayRouter": {
+      "hash": "0xd1ebfa1ba98073c7b073c5498e0dfb3e848de9130b4b440fdccb74c85f52ba95",
+      "block": 12280415
+    },
+    "whitelist": {
+      "hash": "0x18777182ad6093dc6e22a1ff09b274f4ede9e0e7f6e7536e77862b5346d8e004",
+      "block": 12280419
+    },
+    "roles": {
+      "hash": "0xfb2543003e225407255d095d0bbc74baefa53cf0677f0922cd09ad02f46b4ab5",
+      "block": 12280420
+    },
+    "approveRouter": {
+      "hash": "0xd35a4b524886796ff1e6cbf07ffc3af374f3c7117a7edc3d4d7a715a0d2ad578",
+      "block": 12280421
+    },
+    "fund": {
+      "hash": "0xb1d09c4d843523d99c160f8efdc3c126ca88b801fa6bcd967302583da4d50c0a",
+      "block": 12280422
+    },
+    "heldRequest": {
+      "hash": "0x36b33d0c34aaafdd0eabce6dbe012acb96fa85cb1912d98d59d0c0b4bd508761",
+      "block": 12280424
+    },
+    "heldApprove": {
+      "hash": "0x004fb1e1a5e70d46599a50888e51f1a533a08cb9bb537e7808c0d067b9dbc53b",
+      "block": 12280425
+    },
+    "rejectDirect": {
+      "hash": "0x56b366ebaa561e84eaf51dfa81c97a2b7521a7765afb594d3051496763c4eec9",
+      "block": 12280426
+    }
+  }
+}

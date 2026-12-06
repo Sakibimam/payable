@@ -7,7 +7,7 @@ const NATIVE_ETH = '0x00010000010100'
 const SPEC_RECORD = '0x' + [USDC_ETH, USDC_BASE, NATIVE_ETH].map(h => h.slice(2)).join('')
 const NVDA = '0xd0601CE157Db5bdC3162BbaC2a2C8aF5320D9EEC'
 const USDG = '0x5fc5360D0400a0Fd4f2af552ADD042D716F1d168'
-const NVDA_RH = '0x000100000212371' + '4' + NVDA.slice(2).toLowerCase()
+const NVDA_RH = `0x0001000002123714${NVDA.slice(2).toLowerCase()}` as const
 
 describe('ERC-7930 entry', () => {
   it('parses the spec USDC example', () => {

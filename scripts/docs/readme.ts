@@ -1,0 +1,234 @@
+// Regenerates README.md from the repo's own state: deployments/*.json, ledger/payments.jsonl,
+// web/DEPLOY_URL, lib/config.ts limits and the current line numbers of every call site it links.
+// Then polls every linked transaction to a receipt on Sepolia. Run: npx tsx scripts/docs/readme.ts
+import { readFileSync, existsSync, readdirSync, statSync, writeFileSync } from 'node:fs'
+import { execSync } from 'node:child_process'
+import { join } from 'node:path'
+import { LIMITS, SLIPPAGE_BPS, SEPOLIA, V4_FEE_TIERS, PAYMENT_PREFERENCE_KEY } from '../../lib/config.ts'
+
+const root = new URL('../..', import.meta.url).pathname
+const rd = (p: string) => readFileSync(join(root, p), 'utf8')
+const has = (p: string) => existsSync(join(root, p))
+const fail = (m: string): never => { console.error('readme: ' + m); process.exit(1) }
+const B = '§'
+
+const remote = (() => {
+  try {
+    const u = execSync('git remote get-url origin', { cwd: root, stdio: ['ignore', 'pipe', 'ignore'] }).toString().trim()
+    const m = u.match(/github\.com[:/](.+?)(\.git)?$/)
+    return m ? 'https://github.com/' + m[1] + '/blob/main/' : ''
+  } catch { return '' }
+})()
+const link = (file: string, line: number) => remote + file + '#L' + line
+
+function files(dir: string): string[] {
+  if (!has(dir)) return []
+  return readdirSync(join(root, dir)).sort().flatMap(f => {
+    const p = dir + '/' + f
+    if (statSync(join(root, p)).isDirectory()) return files(p)
+    return /\.(ts|sol)$/.test(f) && !/\.test\.ts$|\.t\.sol$/.test(f) ? [p] : []
+  })
+}
+// First line matching re in the given files or dirs. A missing call site fails the README build.
+function site(where: string[], re: RegExp, what: string): string {
+  for (const f of where.flatMap(w => (/\.\w+$/.test(w) ? [w] : files(w)))) {
+    if (!has(f)) continue
+    const i = rd(f).split('\n').findIndex(l => re.test(l))
+    if (i >= 0) return '[' + f + '#L' + (i + 1) + '](' + link(f, i + 1) + ')'
+  }
+  return fail('no call site for ' + what + ' (' + re + ')')
+}
+
+const PR = 'contracts/src/PayRouter.sol'
+const S = {
+  pay: site([PR], /function pay\(/, 'PayRouter.pay'),
+  capCheck: site([PR], /amountIn > cap\)/, 'cap check'),
+  payHeld: site([PR], /function payHeld\(/, 'PayRouter.payHeld'),
+  heldCheck: site([PR], /amountIn > heldMax\)/, 'heldMax check'),
+  onlyAccount: site([PR], /msg.sender != account/, 'onlyAccount'),
+  unlock: site([PR], /poolManager\.unlock\(/, 'PoolManager.unlock'),
+  swap: site([PR], /poolManager\.swap\(/, 'PoolManager.swap'),
+  settle: site([PR], /poolManager\.settle\(/, 'PoolManager.settle'),
+  take: site([PR], /poolManager\.take\(/, 'PoolManager.take'),
+  refund: site([PR], /spent < p\.amountIn/, 'partial-fill refund'),
+  paid: site([PR], /emit Paid\(/, 'Paid event'),
+  quoter: site(['lib/agent'], /quoteExactInputSingle'/, 'V4Quoter call'),
+  tiers: site(['lib/agent'], /V4_FEE_TIERS\.map/, 'fee tier discovery'),
+  parse: site(['lib/ensip31.ts'], /export function parsePaymentPreference/, 'ENSIP-31 parser'),
+  resolve: site(['lib/ens'], /export async function resolvePreference/, 'resolvePreference'),
+  universal: site(['lib/ens'], /functionName: 'resolve'/, 'UniversalResolver.resolve'),
+  setData: site(['lib/ens'], /functionName: 'setData'/, 'setData (ENSIP-24)'),
+  eac: site(['lib/ens'], /functionName: 'grantSetterRoles'/, 'EAC grant'),
+  agentRecords: site(['lib/ens'], /functionName: 'setText'/, 'ENSIP-26 text records'),
+  order: site(['lib/agent'], /for \(const e of r\.preference\.entries\)/, 'record order loop'),
+  ignored: site(['lib/agent'], /empty or malformed record is ignored/, 'malformed fallback'),
+  mode: site(['lib/agent'], /export function modeFor/, 'pay/hold/refuse'),
+  settleCheck: site(['lib/agent'], /async function settle\(/, 'settlement post-condition'),
+  timelock: site(['lib/blox', 'scripts/blox'], /functionName: 'executeWithTimeLock'/, 'executeWithTimeLock'),
+  approve: site(['lib/blox', 'scripts/blox'], /approveTimeLockExecutionWithMetaTx/, 'owner approval'),
+  metaReq: site(['lib/blox', 'scripts/blox'], /export async function metaRequestAndApprove/, 'agent meta-tx pay'),
+  whitelist: site(['lib/blox', 'scripts/blox'], /whitelist: \(/, 'target whitelist'),
+  mcp: site(['mcp'], /'pay'/, 'MCP pay tool'),
+}
+
+const usdc = (n: bigint) => (Number(n) / 1e6).toString()
+const deployUrl = has('web/DEPLOY_URL') ? rd('web/DEPLOY_URL').trim() : ''
+type Tx = { hash: string; block: number }
+const load = (p: string) => (has(p) ? JSON.parse(rd(p)) : null)
+const payer = load('deployments/payer.sepolia.json')
+const ens = load('deployments/ens.sepolia.json')
+const ledger: any[] = has('ledger/payments.jsonl') ? rd('ledger/payments.jsonl').split('\n').filter(Boolean).map(l => JSON.parse(l)) : []
+const ex = SEPOLIA.explorer
+const NAME = ens?.payeeName ?? 'name.eth'
+const addr = (a: string) => '[' + a + '](' + ex + '/address/' + a + ')'
+
+const LABEL: Record<string, string> = {
+  mint: 'Bloxchain BasicAccount minted from the official BasicFactory',
+  deployPayRouter: 'PayRouter deployed (cap and held maximum immutable)',
+  whitelist: 'PayRouter pay / payHeld whitelisted as the only target of the account',
+  roles: 'Agent role granted pay and request-held only',
+  fund: 'Governed account funded with USDC',
+  heldRequest: 'Agent requests a payment above the cap: held in the Bloxchain time lock',
+  heldApprove: 'Owner approves the held payment: Uniswap v4 swap, payee receives the asset',
+  rejectDirect: 'Agent attempts a direct USDC transfer: reverts on-chain (TargetNotWhitelisted)',
+  deployPayeeResolver: 'Payee resolver deployed (ENSv2 PermissionedResolver, ENSIP-24 data records)',
+  registerPayee: 'Payee name registered on ENSv2',
+  setPayeeAddr: 'Payee addr record set',
+  setPreference: 'ENSIP-31 payment-preference record published (ENSIP-24 data record)',
+  grantAgent: 'Enhanced Access Control: payee agent may set only payment-preference',
+  agentUpdate: 'Payee agent updates the preference under its scoped grant',
+  setMalformed: 'Malformed ENSIP-31 record published on a second name (ignored by every payer)',
+  agentRecords: 'ENSIP-26 agent records for the payer agent',
+}
+function txTable(d: any): string {
+  if (!d?.txs) return ''
+  const rows = Object.entries(d.txs as Record<string, Tx>).map(([k, t]) =>
+    '| ' + (LABEL[k] ?? k) + ' | [' + t.hash.slice(0, 10) + '...](' + ex + '/tx/' + t.hash + ') | ' + t.block + ' |')
+  return '| Step | Transaction | Block |\n|---|---|---|\n' + rows.join('\n')
+}
+const ledgerRows = ledger.filter(e => e.txHash).map(e =>
+  '| ' + e.kind + ' | ' + e.name + ' | ' + usdc(BigInt(e.amountIn)) + ' USDC | ' + e.status + ' | [' + e.txHash.slice(0, 10) + '...](' + ex + '/tx/' + e.txHash + ') |')
+
+const fees = V4_FEE_TIERS.map(t => t.fee + '/' + t.tickSpacing).join(', ')
+const KEY = B + PAYMENT_PREFERENCE_KEY + B
+
+const md = [
+'# Payable',
+'',
+'**Get paid the way your ENS name says.** A payee publishes an ENSIP-31 payment preference on their ENS name. An AI agent told "pay ' + NAME + ' 5 USDC" reads it, converts on Uniswap v4, and delivers the asset the payee asked for, from a Bloxchain governed account that can call exactly one contract.',
+'',
+deployUrl ? 'Live demo: **' + deployUrl + '**' : '',
+'',
+'Everything runs on Ethereum Sepolia: ENSv2 resolvers, the Uniswap v4 PoolManager, the official Bloxchain BasicFactory. Every step below links its transaction.',
+'',
+'## What it does',
+'',
+'1. **The payee speaks once.** The payee publishes an ordered list of ERC-7930 assets (WETH on Sepolia, then USDC on Sepolia) as the ENSIP-24 data record ' + KEY + ', and can delegate that single record to their own agent with ENSv2 Enhanced Access Control.',
+'2. **The payer agent obeys it.** Claude calls the Payable MCP tool. The planner resolves the record spec-exactly, quotes Uniswap v4 live, and pays through PayRouter, which swaps USDC into the asset the payee chose and §take§s it straight to the payee in one transaction.',
+'3. **The account governs the agent.** The agent holds a Bloxchain role, not a wallet. Up to ' + usdc(LIMITS.cap) + ' USDC it pays at once. Up to ' + usdc(LIMITS.heldMax) + ' USDC the payment waits in the Bloxchain time lock until the owner approves or cancels. Anything else, including a direct token transfer, reverts on-chain.',
+'',
+'## Architecture',
+'',
+'§§§',
+'  ENS (Sepolia ENSv2)                       Payer side',
+'  ENSIP-31 payment-preference  ─┐',
+'   (ENSIP-24 data record)        │   ┌──────────────────────────┐',
+'  addr record                    ├──▶│ Agent planner (MCP tool) │  Claude: "pay ' + NAME + ' 5 USDC"',
+'  EAC grant: payee agent may     │   │ record order, malformed  │',
+'   set only that record         ─┘   │ ignored, V4Quoter quote, │',
+'  ENSIP-26 agent records             │ pay / hold / refuse      │',
+'                                     └────────────┬─────────────┘',
+'                                                  │ meta-tx (agent role) / owner approval',
+'                                     ┌────────────▼─────────────┐',
+'                                     │ Bloxchain BasicAccount   │  holds USDC; only target:',
+'                                     │ RBAC + GuardController   │  PayRouter.pay / payHeld',
+'                                     │ time lock                │  anything else: TargetNotWhitelisted',
+'                                     └────────────┬─────────────┘',
+'                                     ┌────────────▼─────────────┐',
+'                                     │ PayRouter                │  cap, heldMax, recipient, minAmountOut',
+'                                     └────────────┬─────────────┘',
+'                                     ┌────────────▼─────────────┐',
+'                                     │ Uniswap v4 PoolManager   │  unlock, swap, settle, take(payee)',
+'                                     └──────────────────────────┘',
+'§§§',
+'',
+'## Decision model',
+'',
+'Every payment request ends in exactly one outcome, decided from on-chain reads pinned to one block:',
+'',
+'| Condition | Outcome |',
+'|---|---|',
+'| Record valid | Entries are tried **in the order the payee published**; the first entry on Sepolia with a live Uniswap v4 route is paid (' + S.order + ') |',
+'| Record malformed or empty | ENSIP-31 ignores the whole record: the payer pays the sent asset (USDC) to the addr record, never a guessed chain (' + S.ignored + ', parser ' + S.parse + ') |',
+'| Amount up to ' + usdc(LIMITS.cap) + ' USDC (cap) | **Pay** at once through §PayRouter.pay§, cap checked on-chain (' + S.capCheck + ') |',
+'| Above ' + usdc(LIMITS.cap) + ', up to ' + usdc(LIMITS.heldMax) + ' USDC (heldMax) | **Hold**: the agent can only request §payHeld§ through the Bloxchain time lock; the owner approves or cancels (' + S.heldCheck + ') |',
+'| Above ' + usdc(LIMITS.heldMax) + ' USDC | **Refuse** before any transaction, recorded in the ledger (' + S.mode + ') |',
+'| Any call other than PayRouter | **Revert** on-chain: the account whitelists only §pay§ and §payHeld§ on PayRouter |',
+'',
+'Price protection: §minAmountOut§ is the live V4Quoter quote minus ' + SLIPPAGE_BPS / 100 + '%, enforced in PayRouter. Pools are discovered live by quoting every standard fee tier (' + fees + ', hookless). A payment counts as done only when the receipt succeeds, exactly one matching §Paid§ event is emitted and the payee balance rose by at least §minAmountOut§ (' + S.settleCheck + '). Limits live in §lib/config.ts§ and are immutable in the deployed PayRouter.',
+'',
+'## Where each sponsor is load-bearing',
+'',
+'**Uniswap v4** (the conversion is the payment):',
+'- PayRouter enters the PoolManager with §unlock§ ' + S.unlock + ', swaps in the callback ' + S.swap + ', settles the USDC ' + S.settle + ' and §take§s the output straight to the payee ' + S.take + '.',
+'- USDC the swap does not consume at the price limit goes back to the account ' + S.refund + '; the §Paid§ event is the receipt ' + S.paid + '.',
+'- Live quotes from the V4Quoter ' + S.quoter + ' across fee tiers ' + S.tiers + '.',
+'',
+'**Bloxchain** (the agent is governed, not trusted):',
+'- PayRouter only answers the governed account ' + S.onlyAccount + '; §pay§ ' + S.pay + ' and §payHeld§ ' + S.payHeld + '.',
+'- Agent payments go through Bloxchain meta-transactions under the agent role ' + S.metaReq + '; held payments enter the time lock with §executeWithTimeLock§ ' + S.timelock + ' and the owner decides with ' + S.approve + '.',
+'- The target whitelist of the account is set in one guard-config batch ' + S.whitelist + '.',
+'',
+'**ENS** (the payee decides, the name is the source of truth):',
+'- ENSIP-31 / ERC-7930 parser with whole-record rejection ' + S.parse + '; resolution through the ENSv2 UniversalResolver ' + S.universal + ', ' + S.resolve + '.',
+'- Publishing the ENSIP-24 data record ' + S.setData + ', the Enhanced Access Control grant scoped to ' + KEY + ' ' + S.eac + ', ENSIP-26 agent records ' + S.agentRecords + '.',
+'',
+'## On-chain evidence (Sepolia)',
+'',
+payer ? '### Governed payer\n\nAccount ' + addr(payer.account) + ', PayRouter ' + addr(payer.payRouter) + ', owner ' + addr(payer.owner) + ', agent ' + addr(payer.agent) + '. Cap ' + usdc(BigInt(payer.cap)) + ' USDC, held maximum ' + usdc(BigInt(payer.heldMax)) + ' USDC, time lock ' + payer.timeLockPeriodSec + ' s.\n\n' + txTable(payer) : '',
+'',
+ens ? '### ENS\n\nPayee **' + ens.payeeName + '** ' + addr(ens.payeeAddress) + ' with resolver ' + addr(ens.payeeResolver) + (ens.payeeAgent ? '; payee agent ' + addr(ens.payeeAgent) : '') + '.' + (ens.malformedName ? ' Malformed record on **' + ens.malformedName + '**.' : '') + (ens.agentName ? ' Payer agent records on **' + ens.agentName + '**.' : '') + '\n\n' + txTable(ens) : '',
+'',
+ledgerRows.length ? '### Payments made by the agent (ledger/payments.jsonl, hash-chained)\n\n| Kind | Payee | Amount | Status | Transaction |\n|---|---|---|---|---|\n' + ledgerRows.join('\n') : '',
+'',
+'## Setup',
+'',
+'§§§bash',
+'pnpm install',
+'cp .env.example .env          # Sepolia keys for owner, broadcaster, agent, payee, payee agent',
+'pnpm contracts:test           # PayRouter against a Sepolia fork',
+'pnpm test                     # ENSIP-31 vectors, planner, ledger',
+'pnpm blox:setup               # mint the governed account, deploy PayRouter, whitelist, roles, fund',
+'pnpm ens:publish              # publish the payee record',
+'pnpm pay ' + NAME + ' 5          # pay from the command line',
+'pnpm web:dev                  # payee page, record inspector, approvals',
+'§§§',
+'',
+'## MCP install (Claude Desktop)',
+'',
+'Add to §~/Library/Application Support/Claude/claude_desktop_config.json§, then ask Claude "pay ' + NAME + ' 5 USDC":',
+'',
+'§§§json',
+'{ "mcpServers": { "payable": { "command": "npx", "args": ["tsx", "/absolute/path/to/payable/mcp/stdio.ts"] } } }',
+'§§§',
+'',
+'Tools: §resolve_payment_preference§, §quote_payment§, §pay§, §list_held_payments§ (' + S.mcp + '). Details in [mcp/README.md](mcp/README.md).',
+'',
+'## More',
+'',
+'- [docs/DEMO.md](docs/DEMO.md): the demo script.',
+'- [FEEDBACK.md](FEEDBACK.md): developer feedback for Uniswap and Bloxchain from this build.',
+'',
+].join('\n').replace(/\n{3,}/g, '\n\n').replaceAll(B, String.fromCharCode(96))
+
+writeFileSync(join(root, 'README.md'), md)
+
+// Poll every linked transaction to a receipt: a hash in the README that never landed is a failure.
+const hashes = [...md.matchAll(/\/tx\/(0x[0-9a-fA-F]{64})/g)].map(m => m[1])
+let bad = 0
+for (const h of hashes) {
+  const r: any = await fetch(SEPOLIA.rpcUrl, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'eth_getTransactionReceipt', params: [h] }) }).then(x => x.json())
+  if (!r.result) { console.error('no receipt for ' + h); bad++ } else console.log(h + ' status ' + r.result.status + ' block ' + parseInt(r.result.blockNumber, 16))
+}
+console.log('README.md written: ' + hashes.length + ' tx links, demo URL ' + (deployUrl || 'missing') + ', payer ' + (payer ? 'yes' : 'missing') + ', ens ' + (ens ? 'yes' : 'missing'))
+if (bad) process.exit(1)
