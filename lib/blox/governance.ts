@@ -145,6 +145,10 @@ export const guardAction = {
     actionType: GuardAction.ADD_TARGET_TO_WHITELIST,
     data: encodeAbiParameters([{ type: 'bytes4' }, { type: 'address' }], [selector, target]),
   }),
+  unwhitelist: (selector: Hex, target: Address): BatchAction => ({
+    actionType: GuardAction.REMOVE_TARGET_FROM_WHITELIST,
+    data: encodeAbiParameters([{ type: 'bytes4' }, { type: 'address' }], [selector, target]),
+  }),
 }
 
 export type MetaTransaction = {

@@ -30,10 +30,9 @@ const entryOf = (p: Plan): Omit<NewEntry, 'kind' | 'txHash' | 'block' | 'status'
 })
 
 /** Waits for the receipt, requires success and exactly one Paid event from our PayRouter matching the payment, and that the recipient's tokenOut balance rose by at least minAmountOut. */
-async function settle(client: PublicClient, txHash: Hex, p: PayParams, before: bigint, held: boolean) {
+async function settle(client: PublicClient, txHash: Hex, p: PayParams, before: bigint, held: boolean, router: Address = loadPayer().payRouter) {
   const r = await client.waitForTransactionReceipt({ hash: txHash })
   if (r.status !== 'success') throw new Error('payment reverted: ' + explorerTx(txHash))
-  const router = loadPayer().payRouter
   const paid = parseEventLogs({ abi: payRouterAbi, eventName: 'Paid', logs: r.logs.filter(l => lc(l.address) === lc(router)) })
   if (paid.length !== 1) throw new Error(`expected one Paid event from ${router}, got ${paid.length}: ${explorerTx(txHash)}`)
   const a = paid[0].args
@@ -85,7 +84,7 @@ async function requestEntry(bloxTxId: bigint): Promise<LedgerEntry> {
   if (!e) throw new Error(`held payment ${bloxTxId} has no held-request entry in the ledger`)
   return e
 }
-const carry = (e: LedgerEntry) => ({
+export const carry = (e: LedgerEntry) => ({
   name: e.name, node: e.node, recordRaw: e.recordRaw, recordStatus: e.recordStatus, recipient: e.recipient, tokenIn: e.tokenIn,
   tokenOut: e.tokenOut, amountIn: e.amountIn, quoteOut: e.quoteOut, minAmountOut: e.minAmountOut, pool: e.pool, bloxTxId: e.bloxTxId,
 })
@@ -98,7 +97,7 @@ export async function approveHeldPayment(bloxTxId: bigint, o: ExecOpts = {}): Pr
   if (held?.status !== 'pending') throw new Error(`held payment ${bloxTxId} is ${held?.status ?? 'unknown'}, not pending`)
   const before = await balanceOf(client, held.params.tokenOut, held.params.recipient)
   const { txHash } = o.relayUrl ? await relayViaWeb(o.relayUrl, bloxTxId, client) : await approveHeld(bloxTxId)
-  const s = await settle(client, txHash, held.params, before, true)
+  const s = await settle(client, txHash, held.params, before, true, held.router)
   return (await recorder(o))({ ...carry(req), kind: 'held-approve', txHash, block: s.block, status: 'approved', amountOut: s.amountOut.toString() })
 }
 

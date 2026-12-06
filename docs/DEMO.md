@@ -1,5 +1,7 @@
 # Payable demo script (3 minutes)
 
+Recorded cut: [media/payable-demo.mp4](media/payable-demo.mp4), also served at https://payable-five.vercel.app/demo.mp4. It shows the allowed payment (PayRouter.pay, tx 0x84898f37), the held request and the owner's approval through the web relay (0x929582d2, 0x38ea3190), the direct transfer that fails on-chain (0x56b366eb) and the over-budget payment PayRouter refuses (0xe014f312).
+
 Network: Ethereum Sepolia. Every claim on screen is a transaction on sepolia.etherscan.io or a live read. Hashes come from deployments/ens.sepolia.json, deployments/payer.sepolia.json and ledger/payments.jsonl.
 
 ## 0:00 to 0:20, the whole product in one breath
@@ -28,12 +30,13 @@ On screen, fast cuts: record bytes, Claude's `pay` tool call, the Etherscan page
 
 1. Allowed: the 5 USDC payment above, executed by the agent role through the account.
 2. Held: "pay maya.eth 30 USDC". 30 is above the 5 USDC instant cap and below the 50 USDC held maximum, so the agent can only request `payHeld`. The Bloxchain record is pending with a release time (`heldRequest`). The owner opens Approvals, signs, and the payment executes (`heldApprove`): WETH lands, Paid event has `held = true`.
-3. Refused: "pay maya.eth 80 USDC". Above the held maximum: refused before any transaction, written to the ledger as rejected.
-4. Rejected on-chain: the agent tries a direct `USDC.transfer` from the governed account. Etherscan shows the failed transaction with `TargetNotWhitelisted` (`rejectDirect`). The only target the account may call is PayRouter.
+3. Over budget: the agent signs an under-cap payment after the day's 10 USDC instant budget is spent. PayRouter reverts `OverDailyLimit`, the account records the governed transaction FAILED and no USDC moves (`overBudget`). Splitting a large payment into small ones does not get around the owner.
+4. Refused: "pay maya.eth 80 USDC". Above the held maximum: refused before any transaction, written to the ledger as rejected.
+5. Rejected on-chain: the agent tries a direct `USDC.transfer` from the governed account. Etherscan shows the failed transaction with `TargetNotWhitelisted` (`rejectDirect`). The only target the account may call is PayRouter.
 
 ## 2:30 to 3:00, why it holds
 
-Voice over the architecture diagram from the README: "The payee's preference is a standard ENS record. The recipient comes from ENS, not from the model. The cap and the approval live in contracts the agent cannot change. Every payment is a Uniswap v4 swap delivered in one transaction, and every decision is in a ledger you can audit."
+Voice over the architecture diagram from the README: "The payee's preference is a standard ENS record. The planner takes the recipient from the name's ENS addr record; the model only supplies the name. The limits live in contracts the agent cannot change: 5 USDC a payment, 10 USDC a day, and everything above waits for the owner. Every payment is a Uniswap v4 swap delivered in one transaction, and every decision is in a ledger you can audit."
 
 End card: live demo URL (web/DEPLOY_URL), repo, `maya.eth`'s ENS name.
 

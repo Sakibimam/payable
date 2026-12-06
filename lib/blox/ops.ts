@@ -145,6 +145,7 @@ export async function metaRequestAndApprove(
     gasLimit: bigint
     operationType: Hex
   },
+  expect: (typeof TX_STATUS)[number] = 'COMPLETED',
 ): Promise<Sent & { bloxTxId: bigint }> {
   const pc = publicClient()
   const who = signer(o.by).address
@@ -162,7 +163,7 @@ export async function metaRequestAndApprove(
   })) as unknown as MetaTransaction
   const signature = await signer(o.by).sign({ hash: unsigned.message })
   const sent = await send('BROADCASTER', { address: account, abi: accountAbi, functionName: o.handler, args: [{ ...unsigned, signature }] }, o.gasLimit + 150_000n)
-  const inner = assertInner(sent.receipt, account, 'COMPLETED')
+  const inner = assertInner(sent.receipt, account, expect)
   return { ...sent, bloxTxId: inner.txId }
 }
 
@@ -242,7 +243,8 @@ export async function relayDecision(ctx: Ctx, typedData: any, signature: Hex): P
   )
   assertInner(sent.receipt, ctx.account, approve ? 'COMPLETED' : 'CANCELLED')
   if (!approve) return sent
-  const paid = paidLogs(sent.receipt, ctx.router).find((x) => x.held)
+  // The router the held request named (an older router for requests made before a redeploy).
+  const paid = paidLogs(sent.receipt, unsigned.txRecord.params.target as Address).find((x) => x.held)
   if (!paid) throw new Error(`approve ${sent.txHash} emitted no Paid(held=true)`)
   return { ...sent, paid }
 }

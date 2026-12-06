@@ -4,6 +4,7 @@ import { SEPOLIA, LIMITS, ZERO_ADDRESS, type LedgerEntry } from '../../lib/confi
 import { resolvePreference, type ResolvedPreference } from '../../lib/ens/index'
 import { planPayment, sepoliaClient, toJson, type Plan } from '../../lib/agent/index'
 import { loadPayer, listHeld, buildOwnerDecision, type HeldPayment } from '../../lib/blox/read'
+import { payRouterAbi } from '../../lib/abi/payRouter'
 import { verifyChain } from '../../lib/ledger/chain'
 import ensDeployment from '../../deployments/ens.sepolia.json'
 import ledgerRaw from '../../ledger/payments.jsonl?raw'
@@ -13,6 +14,7 @@ const payer = loadPayer()
 const USDC = SEPOLIA.tokens.USDC
 const ledger = ledgerRaw.split('\n').filter(Boolean).map(l => JSON.parse(l) as LedgerEntry)
 const chainCheck = verifyChain(ledger)
+const ledgerBlock = Math.max(0, ...ledger.map(e => e.block ?? 0))
 
 const lc = (s: string) => s.toLowerCase()
 const short = (a: string, n = 4) => a.slice(0, 2 + n) + '..' + a.slice(-n)
@@ -140,7 +142,7 @@ function Held({ onDone }: { onDone: () => void }) {
 function Ledger() {
   return (
     <section className="ledger">
-      <h2>Payment ledger <small className={chainCheck.ok ? 'ok' : 'bad'}>{chainCheck.ok ? `hash chain verifies in this browser, ${ledger.length} entries` : 'hash chain broken at seq ' + chainCheck.seq}</small></h2>
+      <h2>Payment ledger <small className={chainCheck.ok ? 'ok' : 'bad'}>{chainCheck.ok ? `hash chain verifies in this browser, ${ledger.length} entries through block ${ledgerBlock}` : 'hash chain broken at seq ' + chainCheck.seq}</small></h2>
       <ol>{ledger.map(e => (
         <li key={e.seq}>
           <div className="link"><code>{e.prevHash.slice(0, 10)}</code><span>→</span><code>{e.hash.slice(0, 10)}</code></div>
@@ -161,7 +163,11 @@ export function App() {
   const [err, setErr] = useState('')
   const [busy, setBusy] = useState(false)
   const [bal, setBal] = useState<bigint | null>(null)
-  const refreshBal = () => client.readContract({ address: USDC.address, abi: erc20Abi, functionName: 'balanceOf', args: [payer.account as Address] }).then(setBal, () => {})
+  const [left, setLeft] = useState<bigint | null>(null)
+  const refreshBal = () => {
+    client.readContract({ address: USDC.address, abi: erc20Abi, functionName: 'balanceOf', args: [payer.account as Address] }).then(setBal, () => {})
+    client.readContract({ address: payer.payRouter, abi: payRouterAbi, functionName: 'remainingToday' }).then(setLeft, () => {})
+  }
   useEffect(() => { refreshBal() }, [])
 
   async function go(e?: React.FormEvent) {
@@ -179,10 +185,11 @@ export function App() {
       <header>
         <div className="mark">payable</div>
         <h1>Pay a name. It receives the asset it asked for.</h1>
-        <p className="lede">An agent says <q>pay {ensDeployment.payeeName} {amount || 5} USDC</q>. The name's ENSIP-31 record says which token it wants, Uniswap v4 converts on Sepolia, and the payer is a Bloxchain account that can only call <a href={addr(payer.payRouter)} target="_blank" rel="noreferrer">PayRouter</a>: {formatUnits(LIMITS.cap, 6)} USDC goes out at once, up to {formatUnits(LIMITS.heldMax, 6)} waits for its owner, a plain transfer <a href={tx(payer.txs.rejectDirect.hash)} target="_blank" rel="noreferrer">reverts on-chain</a>.</p>
+        <p className="lede">An agent says <q>pay {ensDeployment.payeeName} {amount || 5} USDC</q>. The name's ENSIP-31 record says which token it wants, Uniswap v4 converts on Sepolia, and the payer is a Bloxchain account that can only call <a href={addr(payer.payRouter)} target="_blank" rel="noreferrer">PayRouter</a>: up to {formatUnits(LIMITS.cap, 6)} USDC a payment and {formatUnits(LIMITS.dailyCap, 6)} a day goes out at once, anything more up to {formatUnits(LIMITS.heldMax, 6)} waits for its owner, a plain transfer <a href={tx(payer.txs.rejectDirect.hash)} target="_blank" rel="noreferrer">reverts on-chain</a>.</p>
         <dl className="facts">
           <div><dt>payer account</dt><dd><a href={addr(payer.account)} target="_blank" rel="noreferrer">{short(payer.account)}</a></dd></div>
           <div><dt>balance</dt><dd>{bal === null ? '...' : amt(bal, USDC.address)}</dd></div>
+          <div><dt>agent budget today</dt><dd>{left === null ? '...' : `${amt(left, USDC.address)} of ${formatUnits(LIMITS.dailyCap, 6)} left`}</dd></div>
           <div><dt>router</dt><dd><a href={addr(payer.payRouter)} target="_blank" rel="noreferrer">{short(payer.payRouter)}</a></dd></div>
           <div><dt>agent</dt><dd><a href={addr(payer.agent)} target="_blank" rel="noreferrer">{ensDeployment.agentName}</a></dd></div>
         </dl>

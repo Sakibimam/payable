@@ -18,8 +18,9 @@ interface IERC20 {
 /// @title PayRouter
 /// @notice The only contract a Bloxchain payer account may call. It pulls tokenIn from the account,
 ///         converts it on a Uniswap v4 pool into the token the payee asked for, and delivers it to the
-///         payee in the same transaction. pay() is bounded by cap (agent may run it at once);
-///         payHeld() is bounded by heldMax and is only reachable through the account's time lock.
+///         payee in the same transaction. pay() is bounded by cap per payment and by dailyCap per UTC day
+///         (the agent may run it at once, but never more than dailyCap in total); payHeld() is bounded by
+///         heldMax and is only reachable through the account's time lock, so it waits for the owner.
 contract PayRouter is IUnlockCallback {
     struct PayParams {
         bytes32 node;
@@ -37,6 +38,12 @@ contract PayRouter is IUnlockCallback {
     address public immutable tokenIn;
     uint256 public immutable cap;
     uint256 public immutable heldMax;
+    uint256 public immutable dailyCap;
+
+    /// UTC day (block.timestamp / 1 days) that spentToday belongs to.
+    uint256 public spentDay;
+    /// tokenIn moved by pay() during spentDay.
+    uint256 public spentToday;
 
     event Paid(
         bytes32 indexed node,
@@ -51,14 +58,16 @@ contract PayRouter is IUnlockCallback {
     error NotPoolManager();
     error ZeroRecipient();
     error OverLimit(uint256 amountIn, uint256 limit);
+    error OverDailyLimit(uint256 spentToday, uint256 amountIn, uint256 dailyCap);
     error Slippage(uint256 amountOut, uint256 minAmountOut);
 
-    constructor(address poolManager_, address account_, address tokenIn_, uint256 cap_, uint256 heldMax_) {
+    constructor(address poolManager_, address account_, address tokenIn_, uint256 cap_, uint256 heldMax_, uint256 dailyCap_) {
         poolManager = IPoolManager(poolManager_);
         account = account_;
         tokenIn = tokenIn_;
         cap = cap_;
         heldMax = heldMax_;
+        dailyCap = dailyCap_;
     }
 
     modifier onlyAccount() {
@@ -68,7 +77,18 @@ contract PayRouter is IUnlockCallback {
 
     function pay(PayParams calldata p) external onlyAccount returns (uint256 amountOut) {
         if (p.amountIn > cap) revert OverLimit(p.amountIn, cap);
+        uint256 today = block.timestamp / 1 days;
+        uint256 spent = today == spentDay ? spentToday : 0;
+        if (spent + p.amountIn > dailyCap) revert OverDailyLimit(spent, p.amountIn, dailyCap);
+        spentDay = today;
+        spentToday = spent + p.amountIn;
         return _pay(p, false);
+    }
+
+    /// What pay() may still move today before the owner has to approve.
+    function remainingToday() external view returns (uint256) {
+        uint256 spent = block.timestamp / 1 days == spentDay ? spentToday : 0;
+        return spent >= dailyCap ? 0 : dailyCap - spent;
     }
 
     function payHeld(PayParams calldata p) external onlyAccount returns (uint256 amountOut) {

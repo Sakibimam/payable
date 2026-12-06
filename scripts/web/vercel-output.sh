@@ -6,6 +6,7 @@ cd "$(dirname "$0")/../.."
 O=.vercel/output
 rm -rf "$O" && mkdir -p "$O/static" "$O/functions/api/relay.func"
 cp -R web/dist/. "$O/static/"
+[ -f docs/media/payable-demo.mp4 ] && cp docs/media/payable-demo.mp4 "$O/static/demo.mp4"
 esbuild server/relay.ts --bundle --platform=node --format=esm --target=node22 \
   --banner:js="import { createRequire } from 'node:module'; const require = createRequire(import.meta.url);" \
   --outfile="$O/functions/api/relay.func/index.mjs" --log-level=warning

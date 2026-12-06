@@ -34,6 +34,10 @@ describe('planPayment', () => {
     expect(modeFor(LIMITS.cap + 1n).mode).toBe('held')
     expect(modeFor(LIMITS.heldMax).mode).toBe('held')
     expect(modeFor(LIMITS.heldMax + 1n).mode).toBe('refused')
+    // the on-chain daily budget: a payment under the cap that does not fit what is left today waits for the owner
+    expect(modeFor(LIMITS.cap, LIMITS.cap).mode).toBe('instant')
+    expect(modeFor(LIMITS.cap, LIMITS.cap - 1n).mode).toBe('held')
+    expect(modeFor(1n, 0n).mode).toBe('held')
   })
   it('rejects bad amounts and tokens', async () => {
     for (const amount of ['-1', 'abc', '1.1234567', '0'])
@@ -57,7 +61,8 @@ describe('planPayment', () => {
   }, T)
 })
 
-describe.runIf(existsSync(DEPLOYMENT_FILES.payer) && existsSync(DEPLOYMENT_FILES.ens))('executePlan on the fork', () => {
+// Sends real governed transactions on the fork (cold public-RPC state makes this 10+ minutes): AGENT_FORK_EXEC=1 to run.
+describe.runIf(process.env.AGENT_FORK_EXEC === '1' && existsSync(DEPLOYMENT_FILES.payer) && existsSync(DEPLOYMENT_FILES.ens))('executePlan on the fork', () => {
   const ens = () => JSON.parse(readFileSync(DEPLOYMENT_FILES.ens, 'utf8')) as EnsDeployment
   const load = async () => { process.env.SEPOLIA_RPC_URL = process.env.BLOX_RPC_URL = FORK_URL; return import('./execute') }
   const collect: LedgerEntry[] = []

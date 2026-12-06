@@ -7,6 +7,9 @@ import { EXEC, TX_STATUS, accountAbi, buildDecisionMetaTx, decodePayParams } fro
 
 // Browser-safe reads of the governed payer account (web UI, MCP server, tests). No keys, no fs.
 
+/** Every router this account has paid through, current first. */
+export const payRouters = (d: PayerDeployment = loadPayer()) => [d.payRouter, ...(d.previousRouters ?? [])].map((a) => a.toLowerCase())
+
 export function loadPayer(): PayerDeployment {
   const d = payer as unknown as PayerDeployment
   if (d.chainId !== SEPOLIA.chainId || !d.account || !d.payRouter || !d.owner) {
@@ -19,6 +22,7 @@ const defaultClient = () => createPublicClient({ chain: SEPOLIA.chain, transport
 
 export type HeldPayment = {
   bloxTxId: bigint
+  router: Address
   params: PayParams
   requester: Address
   releaseTime: number
@@ -37,6 +41,7 @@ const PAGE = 1000n
 // failed on approval are left out: they neither paid nor stayed pending.
 export async function listHeld(client: PublicClient = defaultClient()): Promise<HeldPayment[]> {
   const d = loadPayer()
+  const routers = payRouters(d)
   const out: HeldPayment[] = []
   for (let from = 1n; ; from += PAGE) {
     // History is role-gated on-chain; read it as the owner (eth_call sender, no signature).
@@ -48,12 +53,13 @@ export async function listHeld(client: PublicClient = defaultClient()): Promise<
       account: d.owner,
     })) as any[]
     for (const r of page) {
-      if (r.params.target.toLowerCase() !== d.payRouter.toLowerCase()) continue
+      if (!routers.includes(r.params.target.toLowerCase())) continue
       if (r.params.executionSelector.toLowerCase() !== EXEC.payHeld) continue
       const status = STATUS_MAP[TX_STATUS[Number(r.status)]]
       if (!status) continue
       out.push({
         bloxTxId: r.txId,
+        router: r.params.target,
         params: decodePayParams(r.params.executionParams),
         requester: r.params.requester,
         releaseTime: Number(r.releaseTime),

@@ -71,7 +71,7 @@ describe('lib/blox/read.ts against a Sepolia fork', () => {
     const { parseEventLogs } = await import('viem')
     const { payRouterAbi } = await import('../../lib/abi/payRouter')
     const [paid] = parseEventLogs({ abi: payRouterAbi, logs: receipt.logs, eventName: 'Paid' })
-    const held = await read.listHeld(client)
+    const held = await read.listHeld() // live Sepolia: the full history through a cold fork is slow
     const approved = held.filter((h) => h.status === 'approved')
     const match = approved.find((h) => h.params.recipient.toLowerCase() === paid.args.recipient.toLowerCase() && h.params.amountIn === paid.args.amountIn)
     expect(match, 'approved held payment matching the live Paid event').toBeDefined()
@@ -124,12 +124,23 @@ describe('lib/blox/read.ts against a Sepolia fork', () => {
     expect((await read.listHeld(client)).find((h) => h.bloxTxId === req.bloxTxId)?.status).toBe('approved')
   }, 180_000)
 
-  it('payInstant settles at the cap and fails above it', async () => {
+  it('payInstant settles at the cap and fails above it; the daily cap stops split payments', async () => {
     const payee = privateKeyToAccount(process.env.PAYEE_PRIVATE_KEY as `0x${string}`).address
+    // Start a fresh UTC day on the fork so the live day's spending does not count.
+    const now = Number((await client.getBlock()).timestamp)
+    await client.request({ method: 'evm_setNextBlockTimestamp' as any, params: [(Math.floor(now / 86_400) + 1) * 86_400 + 60] as any })
+    await client.request({ method: 'evm_mine' as any, params: [] as any })
+    const router = read.loadPayer().payRouter
+    const { payRouterAbi } = await import('../../lib/abi/payRouter')
+    expect(await client.readContract({ address: router, abi: payRouterAbi, functionName: 'remainingToday' })).toBe(LIMITS.dailyCap)
     const before = await client.readContract({ address: SEPOLIA.tokens.USDC.address, abi: erc20Abi, functionName: 'balanceOf', args: [payee] })
     await write.payInstant(params(LIMITS.cap, payee))
     const after = await client.readContract({ address: SEPOLIA.tokens.USDC.address, abi: erc20Abi, functionName: 'balanceOf', args: [payee] })
     expect(after - before).toBe(LIMITS.cap)
     await expect(write.payInstant(params(LIMITS.cap + 1n, payee))).rejects.toThrow(/FAILED/)
-  }, 180_000)
+    await write.payInstant(params(LIMITS.dailyCap - LIMITS.cap, payee))
+    const spent = await client.readContract({ address: SEPOLIA.tokens.USDC.address, abi: erc20Abi, functionName: 'balanceOf', args: [payee] })
+    await expect(write.payInstant(params(1n, payee))).rejects.toThrow(/FAILED/)
+    expect(await client.readContract({ address: SEPOLIA.tokens.USDC.address, abi: erc20Abi, functionName: 'balanceOf', args: [payee] })).toBe(spent)
+  }, 300_000)
 })

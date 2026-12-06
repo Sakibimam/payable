@@ -16,6 +16,7 @@ contract PayRouterForkTest is Test {
     address constant WETH = 0xfFf9976782d46CC05630D1f6eBAb18b2324d6B14;
     uint256 constant CAP = 5_000_000;
     uint256 constant HELD_MAX = 50_000_000;
+    uint256 constant DAILY = 10_000_000;
 
     PayRouter router;
     address account = makeAddr("account");
@@ -26,7 +27,7 @@ contract PayRouterForkTest is Test {
 
     function setUp() public {
         vm.createSelectFork(vm.envOr("FORK_URL", string("https://ethereum-sepolia-rpc.publicnode.com")));
-        router = new PayRouter(POOL_MANAGER, account, USDC, CAP, HELD_MAX);
+        router = new PayRouter(POOL_MANAGER, account, USDC, CAP, HELD_MAX, DAILY);
         deal(USDC, account, 100_000_000);
         vm.prank(account);
         IERC20Like(USDC).approve(address(router), type(uint256).max);
@@ -120,6 +121,35 @@ contract PayRouterForkTest is Test {
         uint256 out = router.pay(_p(address(0), CAP, 1));
         assertGt(out, 0);
         assertEq(payee.balance - before, out, "payee did not receive native ETH");
+    }
+
+    /// Splitting 30 USDC into six 5 USDC instant payments: the first two fit the 10 USDC day, the rest revert.
+    function test_splitPaymentsStopAtDailyCap() public {
+        for (uint256 i = 0; i < 2; i++) {
+            vm.prank(account);
+            router.pay(_p(USDC, CAP, CAP));
+        }
+        assertEq(router.remainingToday(), 0);
+        for (uint256 i = 2; i < 6; i++) {
+            vm.prank(account);
+            vm.expectRevert(abi.encodeWithSelector(PayRouter.OverDailyLimit.selector, DAILY, CAP, DAILY));
+            router.pay(_p(USDC, CAP, CAP));
+        }
+        assertEq(IERC20Like(USDC).balanceOf(payee), DAILY, "payee got more than the daily cap");
+    }
+
+    function test_dailyCapResetsNextDayAndHeldIsNotCounted() public {
+        vm.startPrank(account);
+        router.pay(_p(USDC, CAP, CAP));
+        router.pay(_p(USDC, CAP, CAP));
+        router.payHeld(_p(USDC, 20_000_000, 20_000_000)); // owner-approved: outside the agent's budget
+        vm.expectRevert(abi.encodeWithSelector(PayRouter.OverDailyLimit.selector, DAILY, 1, DAILY));
+        router.pay(_p(USDC, 1, 1));
+        vm.warp(block.timestamp + 1 days);
+        assertEq(router.remainingToday(), DAILY);
+        router.pay(_p(USDC, CAP, CAP));
+        vm.stopPrank();
+        assertEq(router.remainingToday(), DAILY - CAP);
     }
 
     function test_zeroRecipientReverts() public {

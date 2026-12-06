@@ -22,7 +22,7 @@ if (bad.recordStatus !== 'malformed' || lc(bad.tokenOut) !== lc(SEPOLIA.tokens.U
 
 const entries = readFileSync('ledger/payments.jsonl', 'utf8').trim().split('\n').map(l => JSON.parse(l) as LedgerEntry)
 const c = createPublicClient({ chain: SEPOLIA.chain, transport: http(process.env.SEPOLIA_RPC_URL ?? SEPOLIA.rpcUrl) })
-const settled = entries.find(e => e.kind === 'pay' && e.status === 'settled' && lc(e.tokenOut) === lc(SEPOLIA.tokens.WETH.address) && lc(e.recipient) === lc(ens.payeeAddress) && e.name === ens.payeeName)
+const settled = [...entries].reverse().find(e => e.kind === 'pay' && e.status === 'settled' && lc(e.tokenOut) === lc(SEPOLIA.tokens.WETH.address) && lc(e.recipient) === lc(ens.payeeAddress) && e.name === ens.payeeName)
 if (!settled?.txHash) fail('no settled live WETH payment to the payee in ledger')
 const r = await c.getTransactionReceipt({ hash: settled!.txHash! })
 const paid = parseEventLogs({ abi: payRouterAbi, logs: r.logs.filter(l => lc(l.address) === lc(payer.payRouter)), eventName: 'Paid' })

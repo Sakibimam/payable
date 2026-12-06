@@ -4,13 +4,15 @@
 
 Live demo: **https://payable-five.vercel.app**
 
+Demo video (2 min, every step on Sepolia: an allowed payment, a held payment the owner approves, a direct transfer rejected on-chain, an over-budget payment stopped by PayRouter): **https://payable-five.vercel.app/demo.mp4**, also [docs/media/payable-demo.mp4](docs/media/payable-demo.mp4)
+
 Everything runs on Ethereum Sepolia: ENSv2 resolvers, the Uniswap v4 PoolManager, the official Bloxchain BasicFactory. Every step below links its transaction.
 
 ## What it does
 
 1. **The payee speaks once.** The payee publishes an ordered list of ERC-7930 assets (WETH on Sepolia, then USDC on Sepolia) as the ENSIP-24 data record `payment-preference`, and can delegate that single record to their own agent with ENSv2 Enhanced Access Control.
 2. **The payer agent obeys it.** Claude calls the Payable MCP tool. The planner resolves the record spec-exactly, quotes Uniswap v4 live, and pays through PayRouter, which swaps USDC into the asset the payee chose and `take`s it straight to the payee in one transaction.
-3. **The account governs the agent.** The agent holds a Bloxchain role, not a wallet. Up to 5 USDC it pays at once. Up to 50 USDC the payment waits in the Bloxchain time lock until the owner approves or cancels, either from the CLI or from the web queue: the owner signs EIP-712 typed data in their wallet and [server/relay.ts](server/relay.ts) checks the signer against the account before the broadcaster submits it. Anything else, including a direct token transfer, reverts on-chain.
+3. **The account governs the agent.** The agent holds a Bloxchain role, not a wallet. Up to 5 USDC a payment and 10 USDC a day it pays at once, both enforced by PayRouter on-chain. Above that, up to 50 USDC the payment waits in the Bloxchain time lock until the owner approves or cancels, either from the CLI or from the web queue: the owner signs EIP-712 typed data in their wallet and [server/relay.ts](server/relay.ts) checks the signer against the account before the broadcaster submits it. Anything else, including a direct token transfer, reverts on-chain.
 
 ## Architecture
 
@@ -30,7 +32,7 @@ Everything runs on Ethereum Sepolia: ENSv2 resolvers, the Uniswap v4 PoolManager
                                      │ time lock                │  anything else: TargetNotWhitelisted
                                      └────────────┬─────────────┘
                                      ┌────────────▼─────────────┐
-                                     │ PayRouter                │  cap, heldMax, recipient, minAmountOut
+                                     │ PayRouter                │  cap, dailyCap, heldMax, minAmountOut
                                      └────────────┬─────────────┘
                                      ┌────────────▼─────────────┐
                                      │ Uniswap v4 PoolManager   │  unlock, swap, settle, take(payee)
@@ -43,48 +45,54 @@ Every payment request ends in exactly one outcome, decided from on-chain reads p
 
 | Condition | Outcome |
 |---|---|
-| Record valid | Entries are tried **in the order the payee published**; the first entry on Sepolia with a live Uniswap v4 route is paid ([lib/agent/index.ts#L53](lib/agent/index.ts#L53)) |
-| Record malformed or empty | ENSIP-31 ignores the whole record: the payer pays the sent asset (USDC) to the addr record, never a guessed chain ([lib/agent/index.ts#L62](lib/agent/index.ts#L62), parser [lib/ensip31.ts#L70](lib/ensip31.ts#L70)) |
-| Amount up to 5 USDC (cap) | **Pay** at once through `PayRouter.pay`, cap checked on-chain ([contracts/src/PayRouter.sol#L70](contracts/src/PayRouter.sol#L70)) |
-| Above 5, up to 50 USDC (heldMax) | **Hold**: the agent can only request `payHeld` through the Bloxchain time lock; the owner approves or cancels ([contracts/src/PayRouter.sol#L75](contracts/src/PayRouter.sol#L75)) |
-| Above 50 USDC | **Refuse** before any transaction, recorded in the ledger ([lib/agent/index.ts#L30](lib/agent/index.ts#L30)) |
+| Record valid | Entries are tried **in the order the payee published**; the first entry on Sepolia with a live Uniswap v4 route is paid ([lib/agent/index.ts#L57](https://github.com/Sakibimam/payable/blob/main/lib/agent/index.ts#L57)) |
+| Record malformed or empty | ENSIP-31 ignores the whole record: the payer pays the sent asset (USDC) to the addr record, never a guessed chain ([lib/agent/index.ts#L66](https://github.com/Sakibimam/payable/blob/main/lib/agent/index.ts#L66), parser [lib/ensip31.ts#L70](https://github.com/Sakibimam/payable/blob/main/lib/ensip31.ts#L70)) |
+| Amount up to 5 USDC (cap) and within what is left of the 10 USDC day (dailyCap) | **Pay** at once through `PayRouter.pay`, both checked on-chain ([contracts/src/PayRouter.sol#L79](https://github.com/Sakibimam/payable/blob/main/contracts/src/PayRouter.sol#L79), [contracts/src/PayRouter.sol#L82](https://github.com/Sakibimam/payable/blob/main/contracts/src/PayRouter.sol#L82)) |
+| Above the cap or the day's remaining budget, up to 50 USDC (heldMax) | **Hold**: the agent can only request `payHeld` through the Bloxchain time lock; the owner approves or cancels ([contracts/src/PayRouter.sol#L95](https://github.com/Sakibimam/payable/blob/main/contracts/src/PayRouter.sol#L95)) |
+| Above 50 USDC | **Refuse** before any transaction, recorded in the ledger ([lib/agent/index.ts#L33](https://github.com/Sakibimam/payable/blob/main/lib/agent/index.ts#L33)) |
 | Any call other than PayRouter | **Revert** on-chain: the account whitelists only `pay` and `payHeld` on PayRouter |
 
-Price protection: `minAmountOut` is the live V4Quoter quote minus 1%, enforced in PayRouter. Pools are discovered live by quoting every standard fee tier (100/1, 500/10, 3000/60, 10000/200, hookless). A payment counts as done only when the receipt succeeds, exactly one matching `Paid` event is emitted and the payee balance rose by at least `minAmountOut` ([lib/agent/execute.ts#L33](lib/agent/execute.ts#L33)). Limits live in `lib/config.ts` and are immutable in the deployed PayRouter.
+Price protection: `minAmountOut` is the live V4Quoter quote minus 1%, enforced in PayRouter. Pools are discovered live by quoting every standard fee tier (100/1, 500/10, 3000/60, 10000/200, hookless). A payment counts as done only when the receipt succeeds, exactly one matching `Paid` event is emitted and the payee balance rose by at least `minAmountOut` ([lib/agent/execute.ts#L33](https://github.com/Sakibimam/payable/blob/main/lib/agent/execute.ts#L33)). Limits live in `lib/config.ts` and are immutable in the deployed PayRouter.
 
 ## Where each sponsor is load-bearing
 
 **Uniswap v4** (the conversion is the payment):
-- PayRouter enters the PoolManager with `unlock` [contracts/src/PayRouter.sol#L87](contracts/src/PayRouter.sol#L87), swaps in the callback [contracts/src/PayRouter.sol#L107](contracts/src/PayRouter.sol#L107), settles the USDC [contracts/src/PayRouter.sol#L123](contracts/src/PayRouter.sol#L123) and `take`s the output straight to the payee [contracts/src/PayRouter.sol#L124](contracts/src/PayRouter.sol#L124).
-- USDC the swap does not consume at the price limit goes back to the account [contracts/src/PayRouter.sol#L89](contracts/src/PayRouter.sol#L89); the `Paid` event is the receipt [contracts/src/PayRouter.sol#L92](contracts/src/PayRouter.sol#L92).
-- Live quotes from the V4Quoter [lib/agent/route.ts#L7](lib/agent/route.ts#L7) across fee tiers [lib/agent/route.ts#L32](lib/agent/route.ts#L32).
+- PayRouter enters the PoolManager with `unlock` [contracts/src/PayRouter.sol#L107](https://github.com/Sakibimam/payable/blob/main/contracts/src/PayRouter.sol#L107), swaps in the callback [contracts/src/PayRouter.sol#L127](https://github.com/Sakibimam/payable/blob/main/contracts/src/PayRouter.sol#L127), settles the USDC [contracts/src/PayRouter.sol#L143](https://github.com/Sakibimam/payable/blob/main/contracts/src/PayRouter.sol#L143) and `take`s the output straight to the payee [contracts/src/PayRouter.sol#L144](https://github.com/Sakibimam/payable/blob/main/contracts/src/PayRouter.sol#L144).
+- USDC the swap does not consume at the price limit goes back to the account [contracts/src/PayRouter.sol#L109](https://github.com/Sakibimam/payable/blob/main/contracts/src/PayRouter.sol#L109); the `Paid` event is the receipt [contracts/src/PayRouter.sol#L112](https://github.com/Sakibimam/payable/blob/main/contracts/src/PayRouter.sol#L112).
+- Live quotes from the V4Quoter [lib/agent/route.ts#L7](https://github.com/Sakibimam/payable/blob/main/lib/agent/route.ts#L7) across fee tiers [lib/agent/route.ts#L32](https://github.com/Sakibimam/payable/blob/main/lib/agent/route.ts#L32).
 
 **Bloxchain** (the agent is governed, not trusted):
-- PayRouter only answers the governed account [contracts/src/PayRouter.sol#L65](contracts/src/PayRouter.sol#L65); `pay` [contracts/src/PayRouter.sol#L69](contracts/src/PayRouter.sol#L69) and `payHeld` [contracts/src/PayRouter.sol#L74](contracts/src/PayRouter.sol#L74).
-- Agent payments go through Bloxchain meta-transactions under the agent role [lib/blox/ops.ts#L137](lib/blox/ops.ts#L137); held payments enter the time lock with `executeWithTimeLock` [lib/blox/ops.ts#L192](lib/blox/ops.ts#L192) and the owner decides with [lib/blox/governance.ts#L26](lib/blox/governance.ts#L26).
-- The target whitelist of the account is set in one guard-config batch [lib/blox/governance.ts#L144](lib/blox/governance.ts#L144).
+- PayRouter only answers the governed account [contracts/src/PayRouter.sol#L74](https://github.com/Sakibimam/payable/blob/main/contracts/src/PayRouter.sol#L74); `pay` [contracts/src/PayRouter.sol#L78](https://github.com/Sakibimam/payable/blob/main/contracts/src/PayRouter.sol#L78) and `payHeld` [contracts/src/PayRouter.sol#L94](https://github.com/Sakibimam/payable/blob/main/contracts/src/PayRouter.sol#L94).
+- Agent payments go through Bloxchain meta-transactions under the agent role [lib/blox/ops.ts#L137](https://github.com/Sakibimam/payable/blob/main/lib/blox/ops.ts#L137); held payments enter the time lock with `executeWithTimeLock` [lib/blox/ops.ts#L193](https://github.com/Sakibimam/payable/blob/main/lib/blox/ops.ts#L193) and the owner decides with [lib/blox/governance.ts#L26](https://github.com/Sakibimam/payable/blob/main/lib/blox/governance.ts#L26).
+- The target whitelist of the account is set in one guard-config batch [lib/blox/governance.ts#L144](https://github.com/Sakibimam/payable/blob/main/lib/blox/governance.ts#L144).
 
 **ENS** (the payee decides, the name is the source of truth):
-- ENSIP-31 / ERC-7930 parser with whole-record rejection [lib/ensip31.ts#L70](lib/ensip31.ts#L70); resolution through the ENSv2 UniversalResolver [lib/ens/index.ts#L47](lib/ens/index.ts#L47), [lib/ens/index.ts#L72](lib/ens/index.ts#L72).
-- Publishing the ENSIP-24 data record [lib/ens/write.ts#L45](lib/ens/write.ts#L45), the Enhanced Access Control grant scoped to `payment-preference` [lib/ens/write.ts#L72](lib/ens/write.ts#L72), ENSIP-26 agent records [lib/ens/write.ts#L88](lib/ens/write.ts#L88).
+- ENSIP-31 / ERC-7930 parser with whole-record rejection [lib/ensip31.ts#L70](https://github.com/Sakibimam/payable/blob/main/lib/ensip31.ts#L70); resolution through the ENSv2 UniversalResolver [lib/ens/index.ts#L47](https://github.com/Sakibimam/payable/blob/main/lib/ens/index.ts#L47), [lib/ens/index.ts#L72](https://github.com/Sakibimam/payable/blob/main/lib/ens/index.ts#L72).
+- Publishing the ENSIP-24 data record [lib/ens/write.ts#L45](https://github.com/Sakibimam/payable/blob/main/lib/ens/write.ts#L45), the Enhanced Access Control grant scoped to `payment-preference` [lib/ens/write.ts#L72](https://github.com/Sakibimam/payable/blob/main/lib/ens/write.ts#L72), ENSIP-26 agent records [lib/ens/write.ts#L88](https://github.com/Sakibimam/payable/blob/main/lib/ens/write.ts#L88).
 
 ## On-chain evidence (Sepolia)
 
 ### Governed payer
 
-Account [0x96b96845312925fEf0164160622C0D293BC8cdC2](https://sepolia.etherscan.io/address/0x96b96845312925fEf0164160622C0D293BC8cdC2), PayRouter [0x7bcb2d547651e253ddeaae92154b94e408f468da](https://sepolia.etherscan.io/address/0x7bcb2d547651e253ddeaae92154b94e408f468da), owner [0x9e38Cc6a604e8F9b8F66f35DAFA72a4A2aC2657e](https://sepolia.etherscan.io/address/0x9e38Cc6a604e8F9b8F66f35DAFA72a4A2aC2657e), agent [0x2eECf9EE31007D0d1b450A4526Ed68A3a1D84730](https://sepolia.etherscan.io/address/0x2eECf9EE31007D0d1b450A4526Ed68A3a1D84730). Cap 5 USDC, held maximum 50 USDC, time lock 86400 s.
+Account [0x96b96845312925fEf0164160622C0D293BC8cdC2](https://sepolia.etherscan.io/address/0x96b96845312925fEf0164160622C0D293BC8cdC2), PayRouter [0xfa75d2e74cc941587df39225c57dd8fc53e7c2df](https://sepolia.etherscan.io/address/0xfa75d2e74cc941587df39225c57dd8fc53e7c2df), owner [0x9e38Cc6a604e8F9b8F66f35DAFA72a4A2aC2657e](https://sepolia.etherscan.io/address/0x9e38Cc6a604e8F9b8F66f35DAFA72a4A2aC2657e), agent [0x2eECf9EE31007D0d1b450A4526Ed68A3a1D84730](https://sepolia.etherscan.io/address/0x2eECf9EE31007D0d1b450A4526Ed68A3a1D84730). Cap 5 USDC per payment, 10 USDC per day, held maximum 50 USDC, time lock 86400 s.
 
 | Step | Transaction | Block |
 |---|---|---|
 | Bloxchain BasicAccount minted from the official BasicFactory | [0xb160725a...](https://sepolia.etherscan.io/tx/0xb160725af3edecbb93c24f91d44f1a1ae40792cb56db3f6aaa1f786780b14720) | 12280413 |
-| PayRouter deployed (cap and held maximum immutable) | [0xd1ebfa1b...](https://sepolia.etherscan.io/tx/0xd1ebfa1ba98073c7b073c5498e0dfb3e848de9130b4b440fdccb74c85f52ba95) | 12280415 |
+| PayRouter deployed (per-payment cap, daily cap and held maximum immutable) | [0x2b3fd7b6...](https://sepolia.etherscan.io/tx/0x2b3fd7b6bfccc3b1cea7c532dc7a0ff8bfe101a47e8ea8adcff4d6edce0940a9) | 12280805 |
 | PayRouter pay / payHeld whitelisted as the only target of the account | [0x18777182...](https://sepolia.etherscan.io/tx/0x18777182ad6093dc6e22a1ff09b274f4ede9e0e7f6e7536e77862b5346d8e004) | 12280419 |
 | Agent role granted pay and request-held only | [0xfb254300...](https://sepolia.etherscan.io/tx/0xfb2543003e225407255d095d0bbc74baefa53cf0677f0922cd09ad02f46b4ab5) | 12280420 |
-| approveRouter | [0xd35a4b52...](https://sepolia.etherscan.io/tx/0xd35a4b524886796ff1e6cbf07ffc3af374f3c7117a7edc3d4d7a715a0d2ad578) | 12280421 |
+| Account approves PayRouter to pull USDC | [0x5b95b2b1...](https://sepolia.etherscan.io/tx/0x5b95b2b13b136996e7630423dfb686bf0b682c1da7682a2f5546639b9056bd52) | 12280807 |
 | Governed account funded with USDC | [0x4d817988...](https://sepolia.etherscan.io/tx/0x4d8179882155eaa8db28d6b98ae9e939a853a4df64ece28b54a63c132a45b7f5) | 12280690 |
-| Agent requests a payment above the cap: held in the Bloxchain time lock | [0x36b33d0c...](https://sepolia.etherscan.io/tx/0x36b33d0c34aaafdd0eabce6dbe012acb96fa85cb1912d98d59d0c0b4bd508761) | 12280424 |
-| Owner approves the held payment: Uniswap v4 swap, payee receives the asset | [0x004fb1e1...](https://sepolia.etherscan.io/tx/0x004fb1e1a5e70d46599a50888e51f1a533a08cb9bb537e7808c0d067b9dbc53b) | 12280425 |
+| Agent requests a payment above the cap: held in the Bloxchain time lock | [0x83aa5824...](https://sepolia.etherscan.io/tx/0x83aa5824219e8de23842d24cedbafa3da12bd32732d127c0305602adb5b68674) | 12280812 |
+| Owner approves the held payment: Uniswap v4 swap, payee receives the asset | [0x0d0c48b8...](https://sepolia.etherscan.io/tx/0x0d0c48b8c2e91c13f527a8288451f75ca72e13020cd9a69d1070889cabd5302b) | 12280813 |
 | Agent attempts a direct USDC transfer: reverts on-chain (TargetNotWhitelisted) | [0x56b366eb...](https://sepolia.etherscan.io/tx/0x56b366ebaa561e84eaf51dfa81c97a2b7521a7765afb594d3051496763c4eec9) | 12280426 |
+| First PayRouter (per-payment cap only), now retired: no whitelist entry, allowance 0 | [0xd1ebfa1b...](https://sepolia.etherscan.io/tx/0xd1ebfa1ba98073c7b073c5498e0dfb3e848de9130b4b440fdccb74c85f52ba95) | 12280415 |
+| Guard batch: current PayRouter whitelisted, retired router removed | [0x08d28d2e...](https://sepolia.etherscan.io/tx/0x08d28d2e4131b0073869bcb128170b25fedafe4edf25d7fd6da84a171555c535) | 12280806 |
+| Account sets the retired router allowance to 0 | [0x0a9c13de...](https://sepolia.etherscan.io/tx/0x0a9c13dedfcb436105c57b565ffd7f54ed7f2d68126602ef1ab7fca738cc3fd9) | 12280808 |
+| First held request (setup run on the first router) | [0x36b33d0c...](https://sepolia.etherscan.io/tx/0x36b33d0c34aaafdd0eabce6dbe012acb96fa85cb1912d98d59d0c0b4bd508761) | 12280424 |
+| Owner approves the first held request | [0x004fb1e1...](https://sepolia.etherscan.io/tx/0x004fb1e1a5e70d46599a50888e51f1a533a08cb9bb537e7808c0d067b9dbc53b) | 12280425 |
+| Agent signs an under-cap payment above what is left of the daily budget: PayRouter reverts OverDailyLimit, Bloxchain records FAILED, no USDC moves | [0xe014f312...](https://sepolia.etherscan.io/tx/0xe014f31256e16eb4452ffbe3489afd2566f93ee539ef62e3ce64dac5311be345) | 12280819 |
 
 ### ENS
 
@@ -109,6 +117,8 @@ Payee **maya.eth** [0x1dE48031cB46A482850d6ECEa5C1997Bb4E0009C](https://sepolia.
 
 ### Payments made by the agent (ledger/payments.jsonl, hash-chained)
 
+Every entry is hash-linked to the one before it. `pnpm ledger:audit` ([lib/ledger/audit.ts](lib/ledger/audit.ts)) checks each entry against its receipt and, the other way round, every `Paid` event and held request the account ever produced against the ledger: an edited, dropped or unrecorded payment fails it. Owner decisions taken in the web queue are recorded by `pnpm ledger:sync` from the account's own events.
+
 | Kind | Payee | Amount | Status | Transaction |
 |---|---|---|---|---|
 | pay | maya.eth | 1 USDC | settled | [0x3abf962c...](https://sepolia.etherscan.io/tx/0x3abf962ccc708a311669796c4b8843e3658c77d319a6fba2a5289374eba1a349) |
@@ -118,6 +128,12 @@ Payee **maya.eth** [0x1dE48031cB46A482850d6ECEa5C1997Bb4E0009C](https://sepolia.
 | held-request | maya.eth | 8 USDC | held | [0x41207219...](https://sepolia.etherscan.io/tx/0x4120721973efd5af3d942d000e85092cd4529e9dabe296a928cbcc0f6a396de0) |
 | held-approve | maya.eth | 8 USDC | approved | [0x09f13e7c...](https://sepolia.etherscan.io/tx/0x09f13e7cbd7c0744f02b005c07f00ac21e92d2049dd1a90b9561ec5bc994dc01) |
 | held-request | maya.eth | 10 USDC | held | [0xa99f1183...](https://sepolia.etherscan.io/tx/0xa99f11839c954895f133ad7a313012215f8fbad97f1db99d92ad9e5e3e40d4e2) |
+| held-cancel | maya.eth | 10 USDC | cancelled | [0x1d975ba3...](https://sepolia.etherscan.io/tx/0x1d975ba398dd54396c8d597c26873ab89e5aa962607931594bbddcb4fbd15f93) |
+| pay | maya.eth | 1 USDC | settled | [0x84898f37...](https://sepolia.etherscan.io/tx/0x84898f379f6542db5207fe927cadf0b971dd1b7d09310e278e131fd16e680339) |
+| pay | maya.eth | 5 USDC | settled | [0x7a226def...](https://sepolia.etherscan.io/tx/0x7a226def19c6be4cb3923353d7c74b15ddf8ed982bebb0c46224c6f81c981ac1) |
+| held-request | maya.eth | 6 USDC | held | [0x929582d2...](https://sepolia.etherscan.io/tx/0x929582d28476e822b930b7594a095a475501a097d71541fad91f4de76d0e66ed) |
+| held-request | maya.eth | 7 USDC | held | [0x5cd0cad0...](https://sepolia.etherscan.io/tx/0x5cd0cad031248b579849120884aec41ab9408bbd5bf0d8c35b58db5933b65dc8) |
+| held-approve | maya.eth | 6 USDC | approved | [0x38ea3190...](https://sepolia.etherscan.io/tx/0x38ea31905d4f5fdae4ffe5cab9789cafd1f081b6936d698e536bec8a987ee31b) |
 
 ## Setup
 
@@ -140,9 +156,9 @@ Add to `~/Library/Application Support/Claude/claude_desktop_config.json`, then a
 { "mcpServers": { "payable": { "command": "npx", "args": ["tsx", "/absolute/path/to/payable/mcp/stdio.ts"] } } }
 ```
 
-Tools: `resolve_payment_preference`, `quote_payment`, `pay`, `list_held_payments` ([mcp/stdio.ts#L39](mcp/stdio.ts#L39)). Details in [mcp/README.md](mcp/README.md).
+Tools: `resolve_payment_preference`, `quote_payment`, `pay`, `list_held_payments` ([mcp/stdio.ts#L39](https://github.com/Sakibimam/payable/blob/main/mcp/stdio.ts#L39)). Details in [mcp/README.md](mcp/README.md).
 
 ## More
 
-- [docs/DEMO.md](docs/DEMO.md): the demo script.
+- [docs/DEMO.md](docs/DEMO.md): the demo script; the recorded video is [docs/media/payable-demo.mp4](docs/media/payable-demo.mp4).
 - [FEEDBACK.md](FEEDBACK.md): developer feedback for Uniswap and Bloxchain from this build.

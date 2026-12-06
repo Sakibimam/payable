@@ -21,6 +21,7 @@ export const payRouterAbi = [
       { name: 'tokenIn_', type: 'address' },
       { name: 'cap_', type: 'uint256' },
       { name: 'heldMax_', type: 'uint256' },
+      { name: 'dailyCap_', type: 'uint256' },
     ],
   },
   { type: 'function', name: 'pay', stateMutability: 'nonpayable', inputs: [{ name: 'p', type: 'tuple', components: payParams }], outputs: [{ name: 'amountOut', type: 'uint256' }] },
@@ -31,6 +32,10 @@ export const payRouterAbi = [
   { type: 'function', name: 'tokenIn', stateMutability: 'view', inputs: [], outputs: [{ name: '', type: 'address' }] },
   { type: 'function', name: 'cap', stateMutability: 'view', inputs: [], outputs: [{ name: '', type: 'uint256' }] },
   { type: 'function', name: 'heldMax', stateMutability: 'view', inputs: [], outputs: [{ name: '', type: 'uint256' }] },
+  { type: 'function', name: 'dailyCap', stateMutability: 'view', inputs: [], outputs: [{ name: '', type: 'uint256' }] },
+  { type: 'function', name: 'spentDay', stateMutability: 'view', inputs: [], outputs: [{ name: '', type: 'uint256' }] },
+  { type: 'function', name: 'spentToday', stateMutability: 'view', inputs: [], outputs: [{ name: '', type: 'uint256' }] },
+  { type: 'function', name: 'remainingToday', stateMutability: 'view', inputs: [], outputs: [{ name: '', type: 'uint256' }] },
   {
     type: 'event',
     name: 'Paid',
@@ -47,6 +52,7 @@ export const payRouterAbi = [
   { type: 'error', name: 'NotPoolManager', inputs: [] },
   { type: 'error', name: 'ZeroRecipient', inputs: [] },
   { type: 'error', name: 'OverLimit', inputs: [{ name: 'amountIn', type: 'uint256' }, { name: 'limit', type: 'uint256' }] },
+  { type: 'error', name: 'OverDailyLimit', inputs: [{ name: 'spentToday', type: 'uint256' }, { name: 'amountIn', type: 'uint256' }, { name: 'dailyCap', type: 'uint256' }] },
   { type: 'error', name: 'Slippage', inputs: [{ name: 'amountOut', type: 'uint256' }, { name: 'minAmountOut', type: 'uint256' }] },
 ] as const
 

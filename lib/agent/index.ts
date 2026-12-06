@@ -2,6 +2,8 @@ import { parseUnits, getAddress, type Address, type Hex, type PublicClient } fro
 import { resolvePreference } from '../ens/index'
 import { SEPOLIA, LIMITS, SLIPPAGE_BPS, ZERO_ADDRESS } from '../config'
 import { bestRoute, sepoliaClient, NO_SWAP, type Pool } from './route'
+import { payRouterAbi } from '../abi/payRouter'
+import { loadPayer } from '../blox/read'
 
 export { bestRoute, sepoliaClient, type Pool }
 
@@ -27,8 +29,10 @@ export type Plan = {
   block: number // block every read of this plan was pinned to
 }
 
-export function modeFor(amountIn: bigint): { mode: Plan['mode']; reason?: string } {
-  if (amountIn <= LIMITS.cap) return { mode: 'instant' }
+/** remainingToday: what PayRouter.pay may still move today (on-chain daily cap); omit to judge by the per-payment cap alone. */
+export function modeFor(amountIn: bigint, remainingToday?: bigint): { mode: Plan['mode']; reason?: string } {
+  if (amountIn <= LIMITS.cap && (remainingToday === undefined || amountIn <= remainingToday)) return { mode: 'instant' }
+  if (amountIn <= LIMITS.cap) return { mode: 'held', reason: `above the ${remainingToday} left of today's ${LIMITS.dailyCap} instant budget: held in the Bloxchain time lock for owner approval` }
   if (amountIn <= LIMITS.heldMax) return { mode: 'held', reason: `above the ${LIMITS.cap} instant cap: held in the Bloxchain time lock for owner approval` }
   return { mode: 'refused', reason: `above the ${LIMITS.heldMax} held maximum` }
 }
@@ -63,7 +67,10 @@ export async function planPayment(req: { name: string; amount: string; token: 'U
     route = { tokenOut: USDC.address, pool: NO_SWAP, quoteOut: amountIn }
   }
   const minAmountOut = (route.quoteOut * BigInt(10_000 - SLIPPAGE_BPS)) / 10_000n
-  const m = modeFor(amountIn)
+  const remaining = amountIn <= LIMITS.cap
+    ? await client.readContract({ address: loadPayer().payRouter, abi: payRouterAbi, functionName: 'remainingToday', blockNumber: block })
+    : undefined
+  const m = modeFor(amountIn, remaining)
   const notes = [r.preference.status !== 'valid' ? `record ${r.preference.status}: ignored per ENSIP-31, paying USDC to the addr record` : '', ...skipped.map(s => 'skipped ' + s), m.reason ?? '']
   return { ...base, recipient: getAddress(r.address), tokenOut: route.tokenOut, pool: route.pool, quoteOut: route.quoteOut, minAmountOut, mode: m.mode, reason: notes.filter(Boolean).join('; ') || undefined }
 }

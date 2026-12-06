@@ -39,6 +39,7 @@ check(lc(await router('tokenIn')) === lc(USDC), 'tokenIn() is Sepolia USDC')
 check(lc(await router('poolManager')) === lc(SEPOLIA.poolManager), 'poolManager() is Uniswap v4 PoolManager')
 check((await router('cap')) === LIMITS.cap && String(LIMITS.cap) === s.cap, `cap ${formatUnits(LIMITS.cap, 6)} USDC`)
 check((await router('heldMax')) === LIMITS.heldMax && String(LIMITS.heldMax) === s.heldMax, `heldMax ${formatUnits(LIMITS.heldMax, 6)} USDC`)
+check((await router('dailyCap')) === LIMITS.dailyCap && String(LIMITS.dailyCap) === s.dailyCap, `dailyCap ${formatUnits(LIMITS.dailyCap, 6)} USDC per day for instant pay, ${formatUnits(await router('remainingToday'), 6)} left today`)
 
 console.log('\nwhitelist (EngineBlox per-selector targets)')
 const targets = async (sel: Hex) => ((await read('getFunctionWhitelistTargets', [sel])) as Address[]).map(lc)
@@ -62,6 +63,10 @@ const bal = await pc.readContract({ address: USDC, abi: erc20Abi, functionName: 
 const allowance = await pc.readContract({ address: USDC, abi: erc20Abi, functionName: 'allowance', args: [s.account, s.payRouter] })
 console.log(`        account USDC ${formatUnits(bal, 6)}`)
 check(allowance > maxUint256 / 2n, 'PayRouter USDC allowance from account (set to max)')
+for (const old of s.previousRouters ?? []) {
+  const a = await pc.readContract({ address: USDC, abi: erc20Abi, functionName: 'allowance', args: [s.account, old] })
+  check(a === 0n, `retired router ${old}: allowance 0, not whitelisted`)
+}
 
 console.log('\ngoverned transactions')
 const history = (await read('getTransactionHistory', [1n, 1000n])) as any[]

@@ -41,10 +41,12 @@ export const V4_FEE_TIERS = [
 ] as const
 
 // The payer account spends USDC (6 decimals). cap: largest payment the agent may make alone.
+// dailyCap: most the agent may move alone per UTC day across all instant payments (PayRouter enforces it).
 // heldMax: largest payment that may be requested at all; above cap and up to heldMax it waits
 // in the Bloxchain time lock until the owner approves or cancels.
 export const LIMITS = {
   cap: 5_000_000n,
+  dailyCap: 10_000_000n,
   heldMax: 50_000_000n,
 } as const
 
@@ -78,6 +80,7 @@ export type PayerDeployment = {
   chainId: 11155111
   account: Address // Bloxchain BasicAccount clone (governed payer account, holds the USDC)
   payRouter: Address
+  previousRouters?: Address[] // routers this account used before payRouter; their Paid history stays auditable
   owner: Address
   broadcaster: Address
   agent: Address
@@ -85,6 +88,7 @@ export type PayerDeployment = {
   timeLockPeriodSec: number
   cap: string // USDC base units, decimal string
   heldMax: string
+  dailyCap?: string
   txs: Record<string, TxRef> // mint, deployPayRouter, whitelist, roles, fund, heldRequest, heldApprove, rejectDirect
 }
 
@@ -101,7 +105,8 @@ export type EnsDeployment = {
 }
 
 // One line of ledger/payments.jsonl. hash = keccak256 of the canonical JSON of every other field
-// (prevHash included), so editing or dropping any line breaks the chain.
+// (prevHash included), so editing or dropping a line breaks the chain; a line dropped from the end keeps it
+// valid, and lib/ledger/audit.ts catches that by matching every on-chain payment back to an entry.
 export type LedgerEntry = {
   seq: number
   ts: string // ISO time

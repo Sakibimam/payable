@@ -85,6 +85,12 @@ const balance = (blockNumber?: bigint) =>
 const record = async (id: bigint) =>
   (await pc.readContract({ address: ctx.account, abi: accountAbi, functionName: 'getTransaction', args: [id], account: state.owner })) as any
 
+// A new run keeps the earlier pair under *Setup keys so the ledger audit still knows them as setup payments.
+if (state.txs.heldApprove && !state.txs.heldApproveSetup) {
+  state.txs.heldRequestSetup = state.txs.heldRequest
+  state.txs.heldApproveSetup = state.txs.heldApprove
+}
+
 // 1. Request: AGENT -> executeWithTimeLock(PayRouter.payHeld). Must be PENDING with a future release time.
 const req = await requestHeld(ctx, p)
 recordTx(state, 'heldRequest', req, 'blox:held')

@@ -80,6 +80,7 @@ const state: PayerDeployment = hasState()
       timeLockPeriodSec: TIME_LOCK_SEC,
       cap: LIMITS.cap.toString(),
       heldMax: LIMITS.heldMax.toString(),
+      dailyCap: LIMITS.dailyCap.toString(),
       txs: {},
     }
 if (lc(state.owner) !== lc(owner) || lc(state.agent) !== lc(agent) || lc(state.broadcaster) !== lc(broadcaster)) {
@@ -122,30 +123,39 @@ log('owner', owner, 'broadcaster', broadcaster, 'agent', agent, 'recovery', reco
   log('account', state.account, 'timelock', Number(await read('getTimeLockPeriodSec')), 's')
 }
 
-// 2. PayRouter bound to this account, Sepolia USDC, cap and heldMax.
+// 2. PayRouter bound to this account, Sepolia USDC, cap, heldMax and dailyCap. A router deployed with other
+//    limits (or before dailyCap existed) is retired: steps 3 and 5 take its whitelist entries and allowance away.
 {
   const ok = async (r: Address) =>
     (await hasCode(r)) &&
-    lc((await pc.readContract({ address: r, abi: payRouterAbi, functionName: 'account' })) as string) === lc(state.account)
+    lc((await pc.readContract({ address: r, abi: payRouterAbi, functionName: 'account' })) as string) === lc(state.account) &&
+    (await pc.readContract({ address: r, abi: payRouterAbi, functionName: 'dailyCap' }).catch(() => -1n)) === LIMITS.dailyCap
   if (state.payRouter === ZERO_ADDRESS || !(await ok(state.payRouter))) {
+    if (state.payRouter !== ZERO_ADDRESS) {
+      state.previousRouters = [...new Set([...(state.previousRouters ?? []), state.payRouter])]
+      log('retiring PayRouter', state.payRouter)
+    }
     const artifact = resolve(REPO_ROOT, 'contracts/out/PayRouter.sol/PayRouter.json')
     if (!existsSync(artifact)) throw new Error('run forge build --root contracts first')
     const bytecode = JSON.parse(readFileSync(artifact, 'utf8')).bytecode.object as Hex
     const hash = await walletClient('OWNER').deployContract({
       abi: payRouterAbi,
       bytecode,
-      args: [SEPOLIA.poolManager, state.account, USDC, LIMITS.cap, LIMITS.heldMax],
+      args: [SEPOLIA.poolManager, state.account, USDC, LIMITS.cap, LIMITS.heldMax, LIMITS.dailyCap],
     })
     const r = await pc.waitForTransactionReceipt({ hash })
     if (r.status !== 'success' || !r.contractAddress) throw new Error(`PayRouter deploy failed ${hash}`)
     state.payRouter = r.contractAddress
+    if (state.txs.deployPayRouter) state.txs.deployPayRouterRetired = state.txs.deployPayRouter
     record('deployPayRouter', { hash, block: Number(r.blockNumber) })
   }
   const g = (functionName: any) => pc.readContract({ address: state.payRouter, abi: payRouterAbi, functionName }) as Promise<any>
-  const [pm, acct, tin, cap, held] = await Promise.all([g('poolManager'), g('account'), g('tokenIn'), g('cap'), g('heldMax')])
-  if (lc(pm) !== lc(SEPOLIA.poolManager) || lc(acct) !== lc(state.account) || lc(tin) !== lc(USDC) || cap !== LIMITS.cap || held !== LIMITS.heldMax) {
+  const [pm, acct, tin, cap, held, daily] = await Promise.all([g('poolManager'), g('account'), g('tokenIn'), g('cap'), g('heldMax'), g('dailyCap')])
+  if (lc(pm) !== lc(SEPOLIA.poolManager) || lc(acct) !== lc(state.account) || lc(tin) !== lc(USDC) || cap !== LIMITS.cap || held !== LIMITS.heldMax || daily !== LIMITS.dailyCap) {
     throw new Error('PayRouter immutables do not match config')
   }
+  state.dailyCap = LIMITS.dailyCap.toString()
+  save()
   log('payRouter', state.payRouter)
 }
 
@@ -172,6 +182,10 @@ log('owner', owner, 'broadcaster', broadcaster, 'agent', agent, 'recovery', reco
   if (!(supported.includes(EXEC.pay) && (await targets(EXEC.pay)).includes(lc(state.payRouter)))) actions.push(guardAction.whitelist(EXEC.pay, state.payRouter))
   if (!(supported.includes(EXEC.payHeld) && (await targets(EXEC.payHeld)).includes(lc(state.payRouter)))) actions.push(guardAction.whitelist(EXEC.payHeld, state.payRouter))
   if (!(supported.includes(EXEC.approve) && (await targets(EXEC.approve)).includes(lc(USDC)))) actions.push(guardAction.whitelist(EXEC.approve, USDC))
+  for (const s of [EXEC.pay, EXEC.payHeld]) {
+    if (!supported.includes(s)) continue
+    for (const t of await targets(s)) if (t !== lc(state.payRouter)) actions.push(guardAction.unwhitelist(s, t as Address))
+  }
   if (actions.length) {
     log('guard config batch:', actions.length, 'actions')
     const s = await metaRequestAndApprove(state.account, {
@@ -183,10 +197,10 @@ log('owner', owner, 'broadcaster', broadcaster, 'agent', agent, 'recovery', reco
       gasLimit: 12_000_000n, // registering schemas writes many fresh slots; priced high on Sepolia
       operationType: opType(OPERATION.guardConfigBatch),
     })
-    record('whitelist', s)
+    record(state.txs.whitelist ? 'rewhitelist' : 'whitelist', s)
   }
   for (const [s, t] of [[EXEC.pay, state.payRouter], [EXEC.payHeld, state.payRouter], [EXEC.approve, USDC]] as const) {
-    if (!(await targets(s)).includes(lc(t))) throw new Error(`${s} not whitelisted for ${t}`)
+    if (JSON.stringify(await targets(s)) !== JSON.stringify([lc(t)])) throw new Error(`${s} must whitelist exactly ${t}`)
   }
   if ((await targets(EXEC.transfer)).length !== 0) throw new Error('transfer(address,uint256) has whitelisted targets; it must stay empty')
   log('whitelist: pay/payHeld -> PayRouter, approve -> USDC, transfer -> none')
@@ -248,6 +262,22 @@ log('owner', owner, 'broadcaster', broadcaster, 'agent', agent, 'recovery', reco
   }
   if ((await allowance()) < maxUint256 / 2n) throw new Error('PayRouter USDC allowance not set')
   log('approve: account -> PayRouter USDC allowance max')
+  for (const old of state.previousRouters ?? []) {
+    const left = () => pc.readContract({ address: USDC, abi: erc20Abi, functionName: 'allowance', args: [state.account, old] })
+    if ((await left()) === 0n) continue
+    const s = await metaRequestAndApprove(state.account, {
+      by: 'OWNER',
+      handler: 'requestAndApproveExecution',
+      target: USDC,
+      selector: EXEC.approve,
+      params: encodeAbiParameters([{ type: 'address' }, { type: 'uint256' }], [old, 0n]),
+      gasLimit: 500_000n,
+      operationType: opType(OPERATION.approve),
+    })
+    record('revokeOldRouter', s)
+    if ((await left()) !== 0n) throw new Error(`retired router ${old} still has a USDC allowance`)
+    log('approve: retired router', old, 'allowance 0')
+  }
 }
 
 // 6. Fund the account: OWNER swaps Sepolia ETH for USDC on the v4 ETH/USDC pool, USDC delivered to the account.
