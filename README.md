@@ -1,5 +1,15 @@
 # Payable
 
+## Judge in 2 minutes
+
+- **Live site:** [payable-five.vercel.app](https://payable-five.vercel.app), every figure read from Sepolia in your browser
+- **Demo video (2 min):** [payable-five.vercel.app/demo.mp4](https://payable-five.vercel.app/demo.mp4)
+- **Ledger:** [hash-chained entries that verify in your browser](https://payable-five.vercel.app/#ledger), source in [ledger/payments.jsonl](ledger/payments.jsonl)
+- **Paid:** 5 USDC to maya.eth, settled [0x7a226def...](https://sepolia.etherscan.io/tx/0x7a226def19c6be4cb3923353d7c74b15ddf8ed982bebb0c46224c6f81c981ac1)
+- **Held, then released by the owner:** [request 0x7e9ff115...](https://sepolia.etherscan.io/tx/0x7e9ff1153cfca183a865573ddc6af9032483f5e868caa399085e0ff1ebe3d23c), [approval 0x3843a031...](https://sepolia.etherscan.io/tx/0x3843a031be2d32de07afe50d26f15d180ffb4ed7a5fdc338825d1e172f6edd0b)
+- **Direct transfer rejected on-chain (TargetNotWhitelisted):** [0x56b366eb...](https://sepolia.etherscan.io/tx/0x56b366ebaa561e84eaf51dfa81c97a2b7521a7765afb594d3051496763c4eec9)
+- **Agent endpoint:** MCP over POST at `https://payable-five.vercel.app/api/mcp`
+
 **Get paid the way your ENS name says.** A payee publishes an ENSIP-31 payment preference on their ENS name. An AI agent told "pay maya.eth 5 USDC" reads it, converts on Uniswap v4, and delivers the asset the payee asked for, from a Bloxchain governed account that can call exactly one contract.
 
 Live demo: **https://payable-five.vercel.app**
