@@ -11,4 +11,8 @@ for js in $(grep -oE '/?assets/[^"]+\.js' <<<"$html"); do curl -sfL "$U/${js#/}"
 [ $found = 1 ] || { echo "deployed bundle does not reference the live PayRouter"; exit 1; }
 code=$(curl -s -o /dev/null -w '%{http_code}' -X POST "$U/api/relay" -H 'content-type: application/json' -d '{}')
 [ "$code" = 400 ] || { echo "api/relay should reject an empty body with 400, got $code"; exit 1; }
+W=0xfFf9976782d46CC05630D1f6eBAb18b2324d6B14
+q=$(curl -sf "$U/api/quote?tokenOut=$W&amount=5000000") || { echo "api/quote failed"; exit 1; }
+jq -e '.requestId and .routing and (.amountOut|tonumber > 0)' <<<"$q" >/dev/null || { echo "api/quote carries no routed output: $q"; exit 1; }
+[ "$(curl -s -o /dev/null -w '%{http_code}' "$U/api/quote?tokenOut=nope&amount=1")" = 400 ] || { echo "api/quote should reject a bad token with 400"; exit 1; }
 echo "web acceptance ok: $U"

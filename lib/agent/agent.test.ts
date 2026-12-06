@@ -4,11 +4,11 @@ import type { PublicClient } from 'viem'
 import { bestRoute } from './route'
 import { planPayment, modeFor } from './index'
 import { SEPOLIA, V4_FEE_TIERS, LIMITS, SLIPPAGE_BPS, DEPLOYMENT_FILES, type EnsDeployment, type LedgerEntry } from '../config'
-import { startFork, FORK_URL } from './fork'
+import { startFork } from './fork'
 
 const T = 900_000
 const lc = (s: string) => s.toLowerCase()
-let fork: { client: PublicClient; block: bigint; stop: () => void }
+let fork: Awaited<ReturnType<typeof startFork>>
 beforeAll(async () => { fork = await startFork() }, 60_000)
 afterAll(() => fork?.stop())
 
@@ -64,7 +64,7 @@ describe('planPayment', () => {
 // Sends real governed transactions on the fork (cold public-RPC state makes this 10+ minutes): AGENT_FORK_EXEC=1 to run.
 describe.runIf(process.env.AGENT_FORK_EXEC === '1' && existsSync(DEPLOYMENT_FILES.payer) && existsSync(DEPLOYMENT_FILES.ens))('executePlan on the fork', () => {
   const ens = () => JSON.parse(readFileSync(DEPLOYMENT_FILES.ens, 'utf8')) as EnsDeployment
-  const load = async () => { process.env.SEPOLIA_RPC_URL = process.env.BLOX_RPC_URL = FORK_URL; return import('./execute') }
+  const load = async () => { process.env.SEPOLIA_RPC_URL = process.env.BLOX_RPC_URL = fork.url; return import('./execute') }
   const collect: LedgerEntry[] = []
   const record = (e: Omit<LedgerEntry, 'seq' | 'ts' | 'prevHash' | 'hash'>) => { const x = { ...e, seq: collect.length, ts: '', prevHash: '0x', hash: '0x' } as LedgerEntry; collect.push(x); return x }
 

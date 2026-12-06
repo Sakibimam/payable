@@ -80,6 +80,21 @@ export async function grantPreferenceRole(wallet: Wallet, name: string, agent: A
   return hash
 }
 
+/** Sets ENSIP-24 data records in one multicall and waits until each reads back. */
+export async function setDataRecords(wallet: Wallet, name: string, records: Record<string, Hex>): Promise<Hex> {
+  const norm = normalize(name)
+  const resolver = await resolverOf(wallet, norm)
+  const dns = dnsEncode(norm)
+  const calls = Object.entries(records).map(([k, v]) => encodeFunctionData({ abi: permissionedResolverAbi, functionName: 'setData', args: [dns, k, v] }))
+  if (!calls.length) throw new Error('no records')
+  const { hash } = await send(wallet, { address: resolver, abi: permissionedResolverAbi, functionName: 'multicall', args: [calls] })
+  await until('data records read back', async () => {
+    const got = await Promise.all(Object.keys(records).map(k => readRecord(wallet, resolver, norm, 'data', [namehash(norm), k])))
+    return Object.values(records).every((v, i) => String(got[i]).toLowerCase() === v.toLowerCase())
+  })
+  return hash
+}
+
 /** Sets text records (ENSIP-26 agent-context, agent-endpoint[...]) in one multicall and waits until each reads back. */
 export async function setAgentRecords(wallet: Wallet, name: string, records: Record<string, string>): Promise<Hex> {
   const norm = normalize(name)

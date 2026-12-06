@@ -60,6 +60,7 @@ Price protection: `minAmountOut` is the live V4Quoter quote minus 1%, enforced i
 - PayRouter enters the PoolManager with `unlock` [contracts/src/PayRouter.sol#L107](https://github.com/Sakibimam/payable/blob/main/contracts/src/PayRouter.sol#L107), swaps in the callback [contracts/src/PayRouter.sol#L127](https://github.com/Sakibimam/payable/blob/main/contracts/src/PayRouter.sol#L127), settles the USDC [contracts/src/PayRouter.sol#L143](https://github.com/Sakibimam/payable/blob/main/contracts/src/PayRouter.sol#L143) and `take`s the output straight to the payee [contracts/src/PayRouter.sol#L144](https://github.com/Sakibimam/payable/blob/main/contracts/src/PayRouter.sol#L144).
 - USDC the swap does not consume at the price limit goes back to the account [contracts/src/PayRouter.sol#L109](https://github.com/Sakibimam/payable/blob/main/contracts/src/PayRouter.sol#L109); the `Paid` event is the receipt [contracts/src/PayRouter.sol#L112](https://github.com/Sakibimam/payable/blob/main/contracts/src/PayRouter.sol#L112).
 - Live quotes from the V4Quoter [lib/agent/route.ts#L7](https://github.com/Sakibimam/payable/blob/main/lib/agent/route.ts#L7) across fee tiers [lib/agent/route.ts#L32](https://github.com/Sakibimam/payable/blob/main/lib/agent/route.ts#L32).
+- The Uniswap Trading API quotes the payee's swap server-side ([lib/uniswap/api.ts](lib/uniswap/api.ts)): `check_approval` then `quote` (same swap, same payee asset), returning the routing type, route hops and request id next to the on-chain V4Quoter figure (`pnpm uniswap:quote`); the key stays in the server environment.
 
 **Bloxchain** (the agent is governed, not trusted):
 - PayRouter only answers the governed account [contracts/src/PayRouter.sol#L74](https://github.com/Sakibimam/payable/blob/main/contracts/src/PayRouter.sol#L74); `pay` [contracts/src/PayRouter.sol#L78](https://github.com/Sakibimam/payable/blob/main/contracts/src/PayRouter.sol#L78) and `payHeld` [contracts/src/PayRouter.sol#L94](https://github.com/Sakibimam/payable/blob/main/contracts/src/PayRouter.sol#L94).
@@ -68,7 +69,7 @@ Price protection: `minAmountOut` is the live V4Quoter quote minus 1%, enforced i
 
 **ENS** (the payee decides, the name is the source of truth):
 - ENSIP-31 / ERC-7930 parser with whole-record rejection [lib/ensip31.ts#L70](https://github.com/Sakibimam/payable/blob/main/lib/ensip31.ts#L70); resolution through the ENSv2 UniversalResolver [lib/ens/index.ts#L47](https://github.com/Sakibimam/payable/blob/main/lib/ens/index.ts#L47), [lib/ens/index.ts#L72](https://github.com/Sakibimam/payable/blob/main/lib/ens/index.ts#L72).
-- Publishing the ENSIP-24 data record [lib/ens/write.ts#L45](https://github.com/Sakibimam/payable/blob/main/lib/ens/write.ts#L45), the Enhanced Access Control grant scoped to `payment-preference` [lib/ens/write.ts#L72](https://github.com/Sakibimam/payable/blob/main/lib/ens/write.ts#L72), ENSIP-26 agent records [lib/ens/write.ts#L88](https://github.com/Sakibimam/payable/blob/main/lib/ens/write.ts#L88).
+- Publishing the ENSIP-24 data record [lib/ens/write.ts#L45](https://github.com/Sakibimam/payable/blob/main/lib/ens/write.ts#L45), the Enhanced Access Control grant scoped to `payment-preference` [lib/ens/write.ts#L72](https://github.com/Sakibimam/payable/blob/main/lib/ens/write.ts#L72), ENSIP-26 agent records [lib/ens/write.ts#L103](https://github.com/Sakibimam/payable/blob/main/lib/ens/write.ts#L103).
 
 ## On-chain evidence (Sepolia)
 
@@ -113,7 +114,8 @@ Payee **maya.eth** [0x1dE48031cB46A482850d6ECEa5C1997Bb4E0009C](https://sepolia.
 | Enhanced Access Control: payee agent may set only payment-preference | [0x53701b90...](https://sepolia.etherscan.io/tx/0x53701b906383158fc1d34666a0e0a9758305b7fb513007cd932763bdd6c0c338) | 12280429 |
 | Payee agent updates the preference under its scoped grant | [0xfc40db98...](https://sepolia.etherscan.io/tx/0xfc40db98060c1400b064a6a72c4a57959115bf7f65c22bcef2e7d805ef855ce2) | 12280430 |
 | agentDenied | [0xb05955c2...](https://sepolia.etherscan.io/tx/0xb05955c2427d14504a5360043af76d755c2953995a8b37263225f07ca55f4741) | 12280431 |
-| ENSIP-26 agent records for the payer agent | [0x15fc928a...](https://sepolia.etherscan.io/tx/0x15fc928adee81399db1229b995e53714d397fe877639bac058f3c88dd802e90a) | 12280720 |
+| ENSIP-26 agent records for the payer agent | [0x2d208654...](https://sepolia.etherscan.io/tx/0x2d2086542e1b9e1fa5c2c72fab3b8bb8711cf73527b126c0ee991c17082520a7) | 12280996 |
+| ownedAccounts | [0x74cd8a15...](https://sepolia.etherscan.io/tx/0x74cd8a154b0b7891da8f18d5436c327a99cbf146d1395eb0a1e8d1aacf465192) | 12280997 |
 
 ### Payments made by the agent (ledger/payments.jsonl, hash-chained)
 
@@ -142,9 +144,14 @@ pnpm install
 cp .env.example .env          # Sepolia keys for owner, broadcaster, agent, payee, payee agent
 pnpm contracts:test           # PayRouter against a Sepolia fork
 pnpm test                     # ENSIP-31 vectors, planner, ledger
-pnpm blox:setup               # mint the governed account, deploy PayRouter, whitelist, roles, fund
-pnpm ens:publish              # publish the payee record
+pnpm blox:setup               # fund OWNER with ~0.02 Sepolia ETH first: mint the governed account, deploy PayRouter, whitelist, roles, swap ETH into USDC and fund
+pnpm ens:register             # register the payee, malformed-demo and agent names on ENSv2
+pnpm ens:publish              # publish the payee ENSIP-31 record
+pnpm ens:publish --malformed  # publish a truncated record on the second name
+pnpm ens:delegate             # Enhanced Access Control: payee agent may set payment-preference only
+pnpm ens:agent                # ENSIP-26 agent records for the payer agent
 pnpm pay maya.eth 5          # pay from the command line
+pnpm uniswap:quote maya.eth 5  # Uniswap Trading API quote for the same swap, next to the on-chain v4 quote
 pnpm web:dev                  # payee page, record inspector, approvals
 ```
 
@@ -156,7 +163,7 @@ Add to `~/Library/Application Support/Claude/claude_desktop_config.json`, then a
 { "mcpServers": { "payable": { "command": "npx", "args": ["tsx", "/absolute/path/to/payable/mcp/stdio.ts"] } } }
 ```
 
-Tools: `resolve_payment_preference`, `quote_payment`, `pay`, `list_held_payments` ([mcp/stdio.ts#L39](https://github.com/Sakibimam/payable/blob/main/mcp/stdio.ts#L39)). Details in [mcp/README.md](mcp/README.md).
+Tools: `resolve_payment_preference`, `quote_payment`, `pay`, `list_held_payments` ([mcp/tools.ts#L31](https://github.com/Sakibimam/payable/blob/main/mcp/tools.ts#L31)). Details in [mcp/README.md](mcp/README.md).
 
 ## More
 

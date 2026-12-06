@@ -11,6 +11,10 @@ Gives Claude (or any MCP client) four tools that pay ENS names the way the name 
 
 Run it: `pnpm mcp` (stdio). Keys come from the repo's `.env`.
 
+## Public endpoint
+
+The read tools (`resolve_payment_preference`, `quote_payment`, `list_held_payments`) are served over Streamable HTTP at `https://payable-five.vercel.app/api/mcp` (stateless, JSON responses), published as `agent-endpoint[mcp]` on the agent's ENS name. `pay` stays in the stdio server, next to the agent key.
+
 ## Claude Desktop
 
 Add to `~/Library/Application Support/Claude/claude_desktop_config.json`:

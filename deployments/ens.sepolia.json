@@ -54,8 +54,12 @@
       "block": 12280431
     },
     "agentRecords": {
-      "hash": "0x15fc928adee81399db1229b995e53714d397fe877639bac058f3c88dd802e90a",
-      "block": 12280720
+      "hash": "0x2d2086542e1b9e1fa5c2c72fab3b8bb8711cf73527b126c0ee991c17082520a7",
+      "block": 12280996
+    },
+    "ownedAccounts": {
+      "hash": "0x74cd8a154b0b7891da8f18d5436c327a99cbf146d1395eb0a1e8d1aacf465192",
+      "block": 12280997
     }
   },
   "payeeName": "maya.eth",

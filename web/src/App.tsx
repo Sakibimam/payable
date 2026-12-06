@@ -64,12 +64,19 @@ function Record({ r }: { r: ResolvedPreference }) {
 
 function Route({ plan }: { plan: Plan }) {
   const swap = lc(plan.tokenOut) !== lc(plan.tokenIn)
+  const [api, setApi] = useState<{ routing: string; amountOut: string; requestId: string; hops: string[] } | { error: string } | null>(null)
+  useEffect(() => {
+    setApi(null)
+    if (!swap) return
+    fetch(`/api/quote?tokenOut=${plan.tokenOut}&amount=${plan.amountIn}`).then(r => r.json()).then(setApi, e => setApi({ error: String(e) }))
+  }, [plan.tokenOut, plan.amountIn.toString()])
   return (
     <div className={'route m-' + plan.mode}>
       <div className="stamp">{plan.mode}</div>
       <ol>
         <li><b>{amt(plan.amountIn, plan.tokenIn)}</b><span>from governed account {short(payer.account)}</span></li>
         <li>{swap ? <><b>Uniswap v4 pool, fee {plan.pool.fee / 10_000}%</b><span>live quote {amt(plan.quoteOut, plan.tokenOut)}, floor {amt(plan.minAmountOut, plan.tokenOut)}</span></> : <><b>no swap</b><span>record asks for the asset sent</span></>}</li>
+        {swap && api && ('routing' in api ? <li><b>Uniswap Trading API: {api.routing}</b><span>{amt(BigInt(api.amountOut), plan.tokenOut)} via {api.hops.join(', ')}, request {api.requestId.slice(0, 8)}</span></li> : null)}
         <li><b>{amt(plan.quoteOut, plan.tokenOut)}</b><span>to {plan.name} at {short(plan.recipient)}</span></li>
       </ol>
       {plan.reason && <p className="reason">{plan.reason}</p>}
