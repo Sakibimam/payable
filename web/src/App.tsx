@@ -3,6 +3,7 @@ import { SEPOLIA } from '../../lib/config'
 import { addrUrl, amt, caps, chainCheck, ens, ledger, ledgerBlock, payer, short, txUrl, useConsole, type Console } from './data'
 import { LimitsFrag, RecordFrag, RouteFrag, SettleFrag, Slip } from './Fragments'
 import { Queue } from './Queue'
+import { Fleet, Preference } from './Agents'
 import quebec from './pictures/quebec-1751.jpg'
 import melbourne from './pictures/melbourne-1853.jpg'
 import shanghai from './pictures/shanghai-1870.jpg'
@@ -39,7 +40,7 @@ function Nav() {
     <header className="nav">
       <a className="mark" href="#top">payable</a>
       <nav aria-label="Sections">
-        <a href="#how">How it works</a><a href="#proof">Evidence</a><a href="#held">Held</a><a href="#ledger">Ledger</a><a href="/demo.mp4" target="_blank" rel="noreferrer">Demo</a>
+        <a href="#how">How it works</a><a href="#proof">Evidence</a><a href="#agents">Agents</a><a href="#preference">Preference</a><a href="#held">Held</a><a href="#ledger">Ledger</a><a href="/demo.mp4" target="_blank" rel="noreferrer">Demo</a>
       </nav>
     </header>
   )
@@ -198,6 +199,8 @@ export function App() {
         <Hero c={c} />
         <How c={c} />
         <Proof c={c} />
+        <Fleet c={c} />
+        <Preference c={c} />
         <Held c={c} />
         <Ledger />
         <Close />

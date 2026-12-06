@@ -1,7 +1,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { erc20Abi, formatUnits, parseUnits, type Address, type Hex } from 'viem'
 import { SEPOLIA, LIMITS, ZERO_ADDRESS, type LedgerEntry } from '../../lib/config'
-import { resolvePreference, type ResolvedPreference } from '../../lib/ens/index'
+import { findResolver, resolveAgentRecords, resolvePreference, resolveText, type ResolvedPreference } from '../../lib/ens/index'
+import { verifyAgentLink, type AgentLink } from '../../lib/ens/ensip25'
+import { resolveOwnedAccounts } from '../../lib/ens/ensip28'
+import { subnameStatus } from '../../lib/ens/fleet'
+import { decideEntries, parseTarget, PAYMENT_TARGET_KEY } from '../../lib/ens/prefs-agent'
 import { modeFor, planPayment, sepoliaClient, type Plan } from '../../lib/agent/index'
 import { loadPayer } from '../../lib/blox/read'
 import { payRouterAbi } from '../../lib/abi/payRouter'
@@ -113,3 +117,54 @@ export function useConsole() {
   return { name, setName, amount, setAmount, amountOk, rec, plan, api, err, busy, bal, left, zone, refreshBal }
 }
 export type Console = ReturnType<typeof useConsole>
+
+// ---- ENS fleet and preference agent: live reads of the deployed subtree and the payee's goal ----
+export type DeployedAgent = { name: string; account: string; agentId?: string; resolver?: string; txs: Record<string, { hash: string; block: number }> }
+export type LiveAgent = {
+  resolver: string | null; records: Record<string, string>; link: AgentLink
+  accounts: Awaited<ReturnType<typeof resolveOwnedAccounts>>; status: number
+}
+export const fleet = ensDeployment.fleet
+export const deployedAgents = Object.entries(fleet.agents as Record<string, DeployedAgent>).map(([label, a]) => ({ label, ...a }))
+
+/** Reads every fleet subname from Sepolia: ENSIP-26 records, the ENSIP-25 link both ways, ENSIP-28 accounts, registry status. */
+export function useFleet() {
+  const [state, setState] = useState<{ live: Record<string, LiveAgent>; block: bigint } | null>(null)
+  const [err, setErr] = useState('')
+  useEffect(() => {
+    let live = true
+    ;(async () => {
+      const block = await client.getBlockNumber()
+      const reads = await Promise.all(deployedAgents.map(async a => {
+        const [resolver, records, link, accounts, status] = await Promise.all([
+          findResolver(a.name, client), resolveAgentRecords(a.name, client), verifyAgentLink(a.name, client),
+          resolveOwnedAccounts(a.name, SEPOLIA.chainId, client).catch(() => []), subnameStatus(client, fleet.subregistry as Address, a.label),
+        ])
+        return [a.label, { resolver, records, link, accounts, status }] as const
+      }))
+      if (live) setState({ live: Object.fromEntries(reads), block })
+    })().catch(e => live && setErr(e.shortMessage ?? e.message ?? String(e)))
+    return () => { live = false }
+  }, [])
+  return { ...state, err }
+}
+
+export type PrefState = { target: bigint | null; targetText: string; balance: bigint; rec: ResolvedPreference; block: bigint }
+/** The payee goal (text record payment-target on maya.eth), the payee's live WETH balance and the record the agent keeps in step with them. */
+export function usePrefAgent() {
+  const [state, setState] = useState<PrefState | null>(null)
+  const [err, setErr] = useState('')
+  useEffect(() => {
+    let live = true
+    ;(async () => {
+      const [targetText, rec, block] = await Promise.all([resolveText(ensDeployment.payeeName, PAYMENT_TARGET_KEY, client), resolvePreference(ensDeployment.payeeName, client), client.getBlockNumber()])
+      if (!rec.address) throw new Error(ensDeployment.payeeName + ' has no addr record')
+      const balance = await client.readContract({ address: SEPOLIA.tokens.WETH.address, abi: erc20Abi, functionName: 'balanceOf', args: [rec.address] })
+      if (live) setState({ target: parseTarget(targetText), targetText, balance, rec, block })
+    })().catch(e => live && setErr(e.shortMessage ?? e.message ?? String(e)))
+    return () => { live = false }
+  }, [])
+  return { state, err }
+}
+export const wethUnits = (v: bigint) => formatUnits(v, SEPOLIA.tokens.WETH.decimals)
+export { decideEntries }

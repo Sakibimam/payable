@@ -1,5 +1,6 @@
 import type { ResolvedPreference } from '../../lib/ens/index'
 import type { Plan } from '../../lib/agent/index'
+import { LinkCheck } from './Agents'
 import { amt, addrUrl, txUrl, fields, short, caps, payer, ens, ledger, USDC, tokenOf, type Console, type Zone } from './data'
 
 const ZONE_TEXT: Record<Zone, string> = {
@@ -9,6 +10,12 @@ const ZONE_TEXT: Record<Zone, string> = {
 }
 const ZONE_WORD: Record<Zone, string> = { instant: 'Instant', held: 'Held', refused: 'Refused' }
 const RANGE_MAX = 60
+const PICKS = [
+  { name: ens.payeeName, note: 'linked, valid record' },
+  { name: ens.malformedName, note: 'record breaks ENSIP-31' },
+  { name: 'iris.payable-agents.eth', note: 'fleet agent, linked' },
+  { name: 'ghost.payable-agents.eth', note: 'no registry claim' },
+]
 const symOut = (p: Plan) => tokenOf(p.tokenOut).symbol
 
 function prefs(rec: ResolvedPreference | null) {
@@ -58,6 +65,11 @@ export function Slip({ c }: { c: Console }) {
           : <span className="v soft">no preference: USDC goes to its addr</span>}
       </div>
 
+      <div className="slip-link">
+        <span className="k">ERC-8004 link, checked both ways</span>
+        {plan ? <LinkCheck link={plan.agentLink} /> : <span className="v soft">reading the registry on Sepolia</span>}
+      </div>
+
       <div className={'slip-out o-' + (mode ?? 'none')} aria-live="polite">
         <span className="k">{plan?.name ?? (name.trim() || 'The payee')} receives</span>
         {err ? <span className="v bad">{err}</span>
@@ -76,9 +88,10 @@ export function Slip({ c }: { c: Console }) {
         <div><dt>Today</dt><dd>{left === null ? '...' : `${amt(left, USDC.address)} of ${caps.daily} left`}</dd></div>
         <div><dt>Read at</dt><dd>{plan ? `Sepolia block ${plan.block}` : '...'}</dd></div>
       </dl>
-      <button type="button" className="slip-try" onClick={() => setName(name === ens.malformedName ? ens.payeeName : ens.malformedName)}>
-        {name === ens.malformedName ? `Back to ${ens.payeeName}` : `Try ${ens.malformedName}, a record that breaks ENSIP-31`}
-      </button>
+      <div className="picks" role="group" aria-label="Pay another name">
+        <span className="k">Try a payee</span>
+        {PICKS.map(p => <button key={p.name} type="button" className={name.trim() === p.name ? 'on' : ''} aria-pressed={name.trim() === p.name} onClick={() => setName(p.name)}>{p.name}<small>{p.note}</small></button>)}
+      </div>
     </div>
   )
 }
