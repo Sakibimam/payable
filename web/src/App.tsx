@@ -14,7 +14,7 @@ const STAGES = [
   { name: 'Read the record', clause: 'First, read the record.', why: 'The payee publishes the tokens it prefers as an ENSIP-31 record on its own name. One malformed entry and clients ignore the whole record.' },
   { name: 'Quote the route', clause: 'Then quote the route.', why: 'The amount is fixed in the sent asset, USDC. The agent asks Uniswap v4 and the Trading API for the same pair and sets a floor one percent under the live quote.' },
   { name: 'Check the limits', clause: 'Then check the limits.', why: `PayRouter pays up to ${caps.cap} USDC at once, ${caps.daily} a day. Bloxchain holds anything up to ${caps.max} for its owner.` },
-  { name: 'Settle or hold', clause: 'Last, settle or hold.', why: 'A settled payment lands with its transaction hash. A held one waits for the owner's signature. Each ledger entry commits to the one before it.' },
+  { name: 'Settle or hold', clause: 'Last, settle or hold.', why: 'A settled payment lands with its transaction hash. A held one waits for the owner to sign. Each ledger entry commits to the one before it.' },
 ]
 
 /** Adds .in once a block scrolls into view; a block already in view on load enters at once. */
