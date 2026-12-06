@@ -31,13 +31,13 @@ async function waitForRpc() {
 
 beforeAll(async () => {
   anvil = spawn('anvil', ['--fork-url', process.env.SEPOLIA_RPC_URL || SEPOLIA.rpcUrl, '--port', String(PORT), '--silent'], { stdio: 'ignore' })
-  // A fresh fork pulls every storage slot from the remote RPC on first touch: allow slow first reads.
+  // A fresh fork pulls every storage slot (the account history grows with every payment) from the remote RPC on first touch: allow slow first reads.
   client = createPublicClient({ chain: SEPOLIA.chain, transport: http(FORK_URL, { timeout: 90_000 }) }) as PublicClient
   await waitForRpc()
   read = await import('../../lib/blox/read')
   write = await import('../../lib/blox/write')
   gov = await import('../../lib/blox/governance')
-}, 180_000)
+}, 420_000)
 
 afterAll(() => {
   anvil?.kill()
@@ -63,7 +63,7 @@ describe('lib/blox/read.ts against a Sepolia fork', () => {
     for (const k of ['mint', 'deployPayRouter', 'whitelist', 'roles', 'fund', 'heldRequest', 'heldApprove', 'rejectDirect']) {
       expect(d.txs[k]?.hash, k).toMatch(/^0x[0-9a-f]{64}$/)
     }
-  }, 180_000)
+  }, 420_000)
 
   it('listHeld decodes the approved live held payment from its Paid event', async () => {
     const d = read.loadPayer()
@@ -79,7 +79,7 @@ describe('lib/blox/read.ts against a Sepolia fork', () => {
     expect(match!.params.tokenOut.toLowerCase()).toBe(paid.args.tokenOut.toLowerCase())
     expect(match!.requester.toLowerCase()).toBe(d.agent.toLowerCase())
     expect(match!.releaseTime).toBeGreaterThan(0)
-  }, 180_000)
+  }, 420_000)
 
   it('a new held request is listed pending with its exact params; owner cancel via typed data lists it cancelled', async () => {
     const d = read.loadPayer()
@@ -98,7 +98,7 @@ describe('lib/blox/read.ts against a Sepolia fork', () => {
     const signature = await owner.signTypedData(typed as any)
     await write.relayOwnerDecision(typed, signature)
     expect((await read.listHeld(client)).find((h) => h.bloxTxId === req.bloxTxId)?.status).toBe('cancelled')
-  }, 180_000)
+  }, 420_000)
 
   it('a decision signed by anyone but the owner is refused before broadcast', async () => {
     const payee = privateKeyToAccount(process.env.PAYEE_PRIVATE_KEY as `0x${string}`)
@@ -107,7 +107,7 @@ describe('lib/blox/read.ts against a Sepolia fork', () => {
     const forged = await payee.signTypedData(typed as any)
     await expect(write.relayOwnerDecision(typed, forged)).rejects.toThrow(/owner is/)
     expect((await read.listHeld(client)).find((h) => h.bloxTxId === req.bloxTxId)?.status).toBe('pending')
-  }, 180_000)
+  }, 420_000)
 
   it('owner approve via typed data pays the held amount and lists it approved', async () => {
     const payee = privateKeyToAccount(process.env.PAYEE_PRIVATE_KEY as `0x${string}`).address
@@ -122,7 +122,7 @@ describe('lib/blox/read.ts against a Sepolia fork', () => {
     const after = await client.readContract({ address: SEPOLIA.tokens.USDC.address, abi: erc20Abi, functionName: 'balanceOf', args: [payee] })
     expect(after - before).toBe(p.amountIn)
     expect((await read.listHeld(client)).find((h) => h.bloxTxId === req.bloxTxId)?.status).toBe('approved')
-  }, 180_000)
+  }, 420_000)
 
   it('payInstant settles at the cap and fails above it; the daily cap stops split payments', async () => {
     const payee = privateKeyToAccount(process.env.PAYEE_PRIVATE_KEY as `0x${string}`).address
