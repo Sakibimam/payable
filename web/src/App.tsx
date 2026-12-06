@@ -120,7 +120,7 @@ function Held({ onDone }: { onDone: () => void }) {
     } catch (e: any) { setErr(e.shortMessage ?? e.message ?? String(e)) } finally { setBusy('') }
   }
   return (
-    <section className="held">
+    <section className="held card">
       <h2>Time lock queue <small>Bloxchain account {short(payer.account)}</small></h2>
       {err && <p className="err">{err}</p>}
       {!rows ? <p className="muted">reading account history from Sepolia</p> : (
@@ -148,7 +148,7 @@ function Held({ onDone }: { onDone: () => void }) {
 
 function Ledger() {
   return (
-    <section className="ledger">
+    <section className="ledger card">
       <h2>Payment ledger <small className={chainCheck.ok ? 'ok' : 'bad'}>{chainCheck.ok ? `hash chain verifies in this browser, ${ledger.length} entries through block ${ledgerBlock}` : 'hash chain broken at seq ' + chainCheck.seq}</small></h2>
       <ol>{ledger.map(e => (
         <li key={e.seq}>
@@ -187,38 +187,53 @@ export function App() {
   useEffect(() => { go() }, [])
   const n = useMemo(() => Number(amount) || 0, [amount])
 
+  const rail = 'ENSIP-31 payment-preference  ·  ENSIP-26 agent records  ·  Uniswap v4  ·  Bloxchain BasicAccount  ·  Sepolia 11155111'
   return (
-    <main>
-      <header>
-        <div className="mark">payable</div>
-        <h1>Pay a name. It receives the asset it asked for.</h1>
+    <div className="page-shell">
+      <aside className="edge-rail edge-left" aria-hidden="true"><div className="rail-track"><span>{rail}</span></div></aside>
+      <main className="content-frame">
+        <header className="site-header">
+          <div className="header-left"><span className="wordmark">payable</span><span className="tagline">Get paid the way your ENS name says.</span></div>
+          <div className="header-right">
+            <a className="demo-link" href="/demo.mp4" target="_blank" rel="noreferrer">2 min demo</a>
+            <span className="net-badge"><i className="dot" />Sepolia</span>
+          </div>
+        </header>
+
+        <div className="app-heading">
+          <h1>Pay a name. It receives the asset it asked for.</h1>
+        </div>
         <p className="lede">An agent says <q>pay {ensDeployment.payeeName} {amount || 5} USDC</q>. The name's ENSIP-31 record says which token it wants, Uniswap v4 converts on Sepolia, and the payer is a Bloxchain account that can only call <a href={addr(payer.payRouter)} target="_blank" rel="noreferrer">PayRouter</a>: up to {formatUnits(LIMITS.cap, 6)} USDC a payment and {formatUnits(LIMITS.dailyCap, 6)} a day goes out at once, anything more up to {formatUnits(LIMITS.heldMax, 6)} waits for its owner, a plain transfer <a href={tx(payer.txs.rejectDirect.hash)} target="_blank" rel="noreferrer">reverts on-chain</a>.</p>
-        <dl className="facts">
-          <div><dt>payer account</dt><dd><a href={addr(payer.account)} target="_blank" rel="noreferrer">{short(payer.account)}</a></dd></div>
-          <div><dt>balance</dt><dd>{bal === null ? '...' : amt(bal, USDC.address)}</dd></div>
-          <div><dt>agent budget today</dt><dd>{left === null ? '...' : `${amt(left, USDC.address)} of ${formatUnits(LIMITS.dailyCap, 6)} left`}</dd></div>
-          <div><dt>router</dt><dd><a href={addr(payer.payRouter)} target="_blank" rel="noreferrer">{short(payer.payRouter)}</a></dd></div>
-          <div><dt>agent</dt><dd><a href={addr(payer.agent)} target="_blank" rel="noreferrer">{ensDeployment.agentName}</a></dd></div>
-        </dl>
-      </header>
 
-      <form className="ask" onSubmit={go}>
-        <label>pay<input value={name} onChange={e => setName(e.target.value)} spellCheck={false} aria-label="ENS name" /></label>
-        <label><input value={amount} onChange={e => setAmount(e.target.value)} inputMode="decimal" aria-label="amount" className="amt" />USDC</label>
-        <button disabled={busy}>{busy ? 'reading Sepolia' : 'quote'}</button>
-        <span className="try">try <button type="button" className="link" onClick={() => setName(ensDeployment.malformedName)}>{ensDeployment.malformedName}</button>, a record that breaks ENSIP-31</span>
-      </form>
-      <Limits amount={n} />
-      {err && <p className="err">{err}</p>}
+        <div className="console-card">
+          <form className="ask" onSubmit={go}>
+            <label className="grow"><span className="field-label">pay</span><input value={name} onChange={e => setName(e.target.value)} spellCheck={false} aria-label="ENS name" className="ens" /></label>
+            <label><span className="field-label">amount</span><input value={amount} onChange={e => setAmount(e.target.value)} inputMode="decimal" aria-label="amount" className="amt" /></label>
+            <span className="token-chip">USDC</span>
+            <button className="primary" disabled={busy}>{busy ? 'reading Sepolia' : 'quote'}</button>
+            <span className="try">try <button type="button" className="chip" onClick={() => setName(ensDeployment.malformedName)}>{ensDeployment.malformedName}</button> a record that breaks ENSIP-31</span>
+          </form>
+          <Limits amount={n} />
+          {err && <p className="err">{err}</p>}
+          <dl className="facts">
+            <div><dt>payer account</dt><dd><a href={addr(payer.account)} target="_blank" rel="noreferrer">{short(payer.account)}</a></dd></div>
+            <div><dt>balance</dt><dd>{bal === null ? '...' : amt(bal, USDC.address)}</dd></div>
+            <div><dt>agent budget today</dt><dd>{left === null ? '...' : `${amt(left, USDC.address)} of ${formatUnits(LIMITS.dailyCap, 6)} left`}</dd></div>
+            <div><dt>router</dt><dd><a href={addr(payer.payRouter)} target="_blank" rel="noreferrer">{short(payer.payRouter)}</a></dd></div>
+            <div><dt>agent</dt><dd><a href={addr(payer.agent)} target="_blank" rel="noreferrer">{ensDeployment.agentName}</a></dd></div>
+          </dl>
+        </div>
 
-      <div className="grid">
-        <section><h2>What {rec?.name ?? name} published <small>ENSv2 data record, byte by byte</small></h2>{rec ? <Record r={rec} /> : <p className="muted">resolving</p>}</section>
-        <section><h2>What the agent would do <small>quote only, nothing is sent from this page</small></h2>{plan ? <Route plan={plan} /> : <p className="muted">{busy ? 'quoting on Uniswap v4' : ''}</p>}</section>
-      </div>
+        <div className="grid">
+          <section className="card"><h2>What {rec?.name ?? name} published <small>ENSv2 data record, byte by byte</small></h2>{rec ? <Record r={rec} /> : <p className="muted">resolving</p>}</section>
+          <section className="card"><h2>What the agent would do <small>quote only, nothing is sent from this page</small></h2>{plan ? <Route plan={plan} /> : <p className="muted">{busy ? 'quoting on Uniswap v4' : ''}</p>}</section>
+        </div>
 
-      <Held onDone={refreshBal} />
-      <Ledger />
-      <footer>Sepolia 11155111 · ENSIP-31 payment-preference · ENSIP-26 agent records · Uniswap v4 PoolManager <a href={addr(SEPOLIA.poolManager)} target="_blank" rel="noreferrer">{short(SEPOLIA.poolManager)}</a> · Bloxchain BasicAccount</footer>
-    </main>
+        <Held onDone={refreshBal} />
+        <Ledger />
+        <footer>Sepolia 11155111 · ENSIP-31 payment-preference · ENSIP-26 agent records · Uniswap v4 PoolManager <a href={addr(SEPOLIA.poolManager)} target="_blank" rel="noreferrer">{short(SEPOLIA.poolManager)}</a> · Bloxchain BasicAccount</footer>
+      </main>
+      <aside className="edge-rail edge-right" aria-hidden="true"><div className="rail-track"><span>{rail}</span></div></aside>
+    </div>
   )
 }
